@@ -1,0 +1,166 @@
+name: Droid Issue Task
+
+# Hands a GitHub issue to Droid: Droid implements it on a new branch and this
+# workflow opens a pull request that closes the issue.
+#
+# Trigger: a comment containing "@droid" on an issue (not a PR), or a new issue whose
+# body contains "@droid". Only the repo owner, org members and collaborators can trigger it.
+# Comment-triggered workflows run from the default branch, so this works once merged to main.
+#
+# Factory-AI/droid-action has no issue -> PR mode yet (its "@droid" commands are PR-only),
+# so this uses its base action (Droid Exec) and does the git/PR steps here.
+#
+# Secrets:
+#   FACTORY_API_KEY  required
+#   DROID_PR_TOKEN   optional fine-grained PAT (contents + pull requests: read/write).
+#                    PRs opened with the default GITHUB_TOKEN do not trigger other
+#                    workflows, so without it the PR gets no CI run and no Droid review.
+
+on:
+  issue_comment:
+    types: [created]
+  issues:
+    types: [opened]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  implement:
+    name: Droid Issue Task
+    if: >-
+      !github.event.issue.pull_request && (
+        (github.event_name == 'issue_comment'
+          && contains(github.event.comment.body, '@droid')
+          && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+        || (github.event_name == 'issues'
+          && contains(github.event.issue.body, '@droid')
+          && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association))
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    env:
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+      BRANCH: droid/issue-${{ github.event.issue.number }}-${{ github.run_id }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Acknowledge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY"
+          --body "Droid is working on this issue. Progress: $RUN_URL"
+
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false # Droid runs without any GitHub credentials
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build prompt
+        env:
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          prompt="$RUNNER_TEMP/droid-prompt.md"
+          {
+            echo "You are implementing GitHub issue #$ISSUE_NUMBER in this repository (a .NET 10 solution: TestFactory.slnx)."
+            echo
+            echo "Rules:"
+            echo "- Implement exactly what the issue asks; keep the change focused."
+            echo "- Follow the existing project structure and conventions. Add or update unit tests for new behaviour."
+            echo "- Run 'dotnet build' and 'dotnet test' and make sure both pass before finishing."
+            echo "- Do not run git commit, git push or change branches; the workflow commits your changes."
+            echo "- Do not modify anything under .github/. Never commit real secrets; use placeholders."
+            echo "- You cannot open links to private tools (e.g. Notion); rely on the text below."
+            echo "- When done, write a short Markdown summary of what you changed and how you verified it to: $RUNNER_TEMP/droid-summary.md"
+            echo
+            echo "## Issue title"
+            printf '%s\n' "$ISSUE_TITLE"
+            echo
+            echo "## Issue description"
+            printf '%s\n' "$ISSUE_BODY"
+            if [ -n "$COMMENT_BODY" ]; then
+              echo
+              echo "## Request comment"
+              printf '%s\n' "$COMMENT_BODY"
+            fi
+          } > "$prompt"
+
+      - name: Run Droid
+        uses: Factory-AI/droid-action/base-action@main
+        with:
+          factory_api_key: ${{ secrets.FACTORY_API_KEY }}
+          prompt_file: ${{ runner.temp }}/droid-prompt.md
+
+      - name: Commit and push
+        id: push
+        env:
+          GH_TOKEN: ${{ secrets.DROID_PR_TOKEN || github.token }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+        run: |
+          # Workflow files are out of scope (and GITHUB_TOKEN cannot push them).
+          git restore --source=HEAD --staged --worktree -- .github
+          git clean -fdq -- .github
+          git add -A
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git checkout -b "$BRANCH"
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "$ISSUE_TITLE" -m "Implemented by Droid for #$ISSUE_NUMBER."
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Open pull request
+        if: steps.push.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.DROID_PR_TOKEN || github.token }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          body="$RUNNER_TEMP/pr-body.md"
+          {
+            echo "Closes #$ISSUE_NUMBER"
+            echo
+            if [ -s "$RUNNER_TEMP/droid-summary.md" ]; then
+              cat "$RUNNER_TEMP/droid-summary.md"
+            else
+              echo "Droid did not write a summary; see the run log: $RUN_URL"
+            fi
+            echo
+            echo "---"
+            echo "Generated by Droid from issue #$ISSUE_NUMBER ([run]($RUN_URL))."
+          } > "$body"
+          pr_url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" \
+            --title "$ISSUE_TITLE" --body-file "$body")
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "Droid opened $pr_url"
+
+      - name: Report no changes
+        if: steps.push.outputs.changed == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY"
+          --body "Droid finished without changing any files. See the run log: $RUN_URL"
+
+      - name: Report failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY"
+          --body "Droid could not complete this issue. See the run log: $RUN_URL"
