@@ -1,0 +1,11 @@
+﻿@TestFactory.Api_HostAddress = http://localhost:5157
+
+GET {{TestFactory.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
+
+GET {{TestFactory.Api_HostAddress}}/weatherforecast/?days=10
+Accept: application/json
+
+###

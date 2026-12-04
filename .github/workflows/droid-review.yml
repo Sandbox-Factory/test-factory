@@ -1,0 +1,36 @@
+name: Droid Review
+
+# Automatic Droid code review (and security review) on every non-draft PR.
+# Setup: https://docs.factory.com/automations/code-review-ci
+# Requires the FACTORY_API_KEY secret and the Factory Droid GitHub App installed on this repo.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Droid Review
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write # exchanged for a short-lived Factory Droid GitHub App token
+      checks: write # publishes the "Droid Review" check run
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Run Droid review
+        uses: Factory-AI/droid-action@main
+        with:
+          factory_api_key: ${{ secrets.FACTORY_API_KEY }}
+          automatic_review: 'true'
