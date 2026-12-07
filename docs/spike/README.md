@@ -11,7 +11,9 @@ issue (+ "@droid", optional "automerge" label)
               ├─ pr-build-test.yml      check "Build and Unit Tests"   (required)
               │     └─ on failure: droid-ci-steward.yml  → Droid retries / commits a fix
               ├─ droid-review.yml       check "Droid Review"           (required; passes once the review finished)
-              │     └─ on failure: "Request Droid fix" job → "@droid fix" → droid.yml (max 2 per PR)
+              │     ├─ unresolved Droid threads: "Request Droid fix" job → "@droid fix" → droid.yml
+              │     │     (instant, max 2 per PR; off with DROID_INSTANT_FIX=false)
+              │     └─ droid-scheduled-fix.yml (cron, opt-in): "@droid fix" every N min, max M per PR → Slack
               └─ auto-merge.yml         guardrails → arms GitHub native auto-merge (squash)
                     └─ GitHub merges when all required checks pass and all conversations are resolved
 ```
@@ -22,6 +24,7 @@ issue (+ "@droid", optional "automerge" label)
 |---|---|
 | [.github/workflows/droid-issue.yml](../../.github/workflows/droid-issue.yml) | Issue → Droid (parent + subagents) → PR. Records Factory credits per run. |
 | [.github/workflows/droid-review.yml](../../.github/workflows/droid-review.yml) | Automatic Droid review on every non-draft PR, plus the "Request Droid fix" babysitter job. |
+| [.github/workflows/droid-scheduled-fix.yml](../../.github/workflows/droid-scheduled-fix.yml) + [.github/scripts/droid-scheduled-fix.sh](../../.github/scripts/droid-scheduled-fix.sh) | Scheduled fixer: periodically asks Droid to fix open PRs with unresolved Droid threads and reports to Slack. |
 | [.github/workflows/droid.yml](../../.github/workflows/droid.yml) | `@droid review / fix / security / ...` commands on PRs. |
 | [.github/workflows/droid-ci-steward.yml](../../.github/workflows/droid-ci-steward.yml) + [.github/droid-ci.yml](../../.github/droid-ci.yml) | CI babysitter: retries flaky jobs and commits fixes for failing build/tests. |
 | [.github/workflows/auto-merge.yml](../../.github/workflows/auto-merge.yml) + [.github/automerge/](../../.github/automerge/) | Auto-merge eligibility (label, size, protected paths) and arming/disarming. |
@@ -65,6 +68,13 @@ Prerequisites: admin on the sandbox repo, a Factory account and API key.
    - `DROID_BYOK_MODEL`: optional BYOK model from [.factory/byok.json](../../.factory/byok.json), e.g. `custom:openrouter-sonnet`, billed by OpenRouter. It needs the `OPENROUTER_API_KEY` secret.
 
    [droid-model.sh](../../.github/scripts/droid-model.sh) picks `DROID_BYOK_MODEL` only when BYOK is fully configured: the key is set, and `byok.json` on the trusted ref defines that ID. Otherwise the run **falls back** to `DROID_MODEL` with a warning, keeping Factory's default limits and billing, instead of failing. A `custom:` value left in `DROID_MODEL` (the old setup) is still treated as the BYOK model. `@droid fix`, `@droid resolve` and questions in threads always use Factory's default model: the action's command mode has no model input and ignores custom settings. Locally: `OPENROUTER_API_KEY=... scripts/droid-parallel.sh --model custom:openrouter-haiku <issues>`. Without `--model`, the script reads the same repository variables.
+8. **Optional, scheduled fixer instead of the instant one.** Repository variables:
+   - `DROID_SCHEDULED_FIX=true` turns it on.
+   - `DROID_FIX_INTERVAL_MINUTES` sets the minimum time between requests on the same PR (default 120). The workflow checks every 30 minutes, so the effective interval is rounded up to the next check.
+   - `DROID_FIX_MAX_ATTEMPTS` sets the requests per PR before a person must take over (default 3).
+   - `DROID_INSTANT_FIX=false` turns off the instant "Request Droid fix" job, so the two fixers do not both fire.
+
+   For Slack, create an incoming webhook for the channel and add it as the secret `SLACK_WEBHOOK_URL`. Without it, the run only writes its job summary. Test with Actions → **Droid Scheduled Fixer** → Run workflow (optionally one PR number, with "ignore interval").
 
 ## QA test plan
 

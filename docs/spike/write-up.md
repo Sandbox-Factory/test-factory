@@ -27,7 +27,10 @@
 ### Babysitting (fixing CI and review comments)
 
 - **(docs)** There is no product called "PR Babysitter" in the current docs. The closest features are **CI Steward** (`ci_steward` mode of `droid-action`: retries flaky jobs, diagnoses failures, optionally commits a fix, with budgets and protected paths) and the **`@droid fix`** command for review findings.
-- In this sandbox: CI Steward runs on failed `PR Build and Unit Tests`, and a "Request Droid fix" job posts `@droid fix` when Droid threads are still unresolved after a review (max 2 per PR).
+- In this sandbox: CI Steward runs on failed `PR Build and Unit Tests`. For review findings there are two fixers, each switched by a repository variable:
+  - The instant "Request Droid fix" job posts `@droid fix` right after a review that leaves Droid threads unresolved (max 2 per PR; `DROID_INSTANT_FIX=false` turns it off).
+  - The scheduled fixer (`droid-scheduled-fix.yml`, opt-in with `DROID_SCHEDULED_FIX=true`) checks every 30 minutes. It asks once per `DROID_FIX_INTERVAL_MINUTES` per PR, at most `DROID_FIX_MAX_ATTEMPTS` times. It then hands the PR to a person with a PR comment and a Slack message (`SLACK_WEBHOOK_URL`).
+  - The scheduled fixer batches fixes and makes them visible in one channel, at the cost of latency. GitHub cron cannot read variables and can start late, so the interval is approximate. _TBD: compare both on the same kind of PR (rounds, time to green, credits)._
 - Observed limits of `@droid fix` (droid-action, Dec 2026):
   - It refuses to publish with the Factory app token ("contents: write access is required"), even though the app has contents write. Workaround: use a personal token (PAT) for fix commands only, set in `droid.yml`.
   - It refuses to edit any file containing text that looks like a credential, such as `password=...`: "Fix source requires credential redaction; refusing a destructive replacement". This is by design; Droid only sees redacted content. So findings about secrets or connection strings always need a human (or a local Droid session) to fix.

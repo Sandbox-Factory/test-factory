@@ -131,11 +131,14 @@ jobs:
   # droid.yml), at most MAX_FIX_REQUESTS times per PR. The comment must be posted with
   # DROID_PR_TOKEN (a PAT): comments made with GITHUB_TOKEN do not trigger workflows.
   # Skipped when that secret is missing.
+  # Instant fixer, on by default. Set the repository variable DROID_INSTANT_FIX to "false" to turn it
+  # off, e.g. when the scheduled fixer (droid-scheduled-fix.yml, DROID_SCHEDULED_FIX) handles fixes.
   request-fix:
     name: Request Droid fix
     needs: [review, resolve-fixed-threads]
     if: >-
       always() && needs.review.result != 'skipped' &&
+      vars.DROID_INSTANT_FIX != 'false' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
