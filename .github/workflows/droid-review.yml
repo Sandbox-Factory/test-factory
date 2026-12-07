@@ -81,3 +81,63 @@ jobs:
           GH_TOKEN="$PAT" gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "@droid fix
 
           Automatic request $((sent + 1))/$MAX_FIX_REQUESTS: Droid Review failed on ${SHA:0:7}. $marker"
+
+  # Auto-resolve workaround: on a new commit the review replies "✅ Fixed in <sha>." to findings
+  # that are fixed and then tries to resolve those threads, but its Factory app token (contents:
+  # read) gets "Resource not accessible by integration", so the threads stay open. This job
+  # resolves unresolved threads that factory-droid started and marked fixed, using DROID_PR_TOKEN
+  # (threads show as resolved by the PAT's owner). Skipped when that secret is missing. Remove once
+  # fixed upstream.
+  resolve-fixed-threads:
+    name: Resolve fixed Droid threads
+    needs: review
+    if: >-
+      always() && needs.review.result != 'skipped' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      GH_TOKEN: ${{ secrets.DROID_PR_TOKEN }}
+      PR: ${{ github.event.pull_request.number }}
+      DROID_LOGIN: factory-droid
+    steps:
+      - name: Resolve threads Droid marked as fixed
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::DROID_PR_TOKEN is not set; resolve fixed Droid threads manually."
+            exit 0
+          fi
+          ids=$(gh api graphql --paginate \
+            -F owner="${GITHUB_REPOSITORY%/*}" -F repo="${GITHUB_REPOSITORY#*/}" -F pr="$PR" \
+            -f query='
+              query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) {
+                repository(owner: $owner, name: $repo) {
+                  pullRequest(number: $pr) {
+                    reviewThreads(first: 100, after: $endCursor) {
+                      pageInfo { hasNextPage endCursor }
+                      nodes {
+                        id
+                        isResolved
+                        opener: comments(first: 1) { nodes { author { login } } }
+                        recent: comments(last: 20) { nodes { author { login } body } }
+                      }
+                    }
+                  }
+                }
+              }' \
+            --jq ".data.repository.pullRequest.reviewThreads.nodes[]
+              | select(.isResolved | not)
+              | select(.opener.nodes[0].author.login == \"$DROID_LOGIN\")
+              | select(any(.recent.nodes[]; .author.login == \"$DROID_LOGIN\" and (.body | startswith(\"✅ Fixed in\"))))
+              | .id")
+          if [ -z "$ids" ]; then
+            echo "No unresolved Droid threads marked as fixed."
+            exit 0
+          fi
+          for id in $ids; do
+            gh api graphql -f id="$id" \
+              -f query='mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }' \
+              --jq '.data.resolveReviewThread.thread.isResolved' >/dev/null
+            echo "Resolved thread $id"
+          done

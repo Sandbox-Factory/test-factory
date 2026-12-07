@@ -3,6 +3,12 @@ name: Droid Commands
 # Responds to @droid commands on pull requests (e.g. "@droid review", "@droid security", "@droid fix").
 # Comment-triggered workflows run from the default branch, so this only works once merged to main.
 # "@droid" on a plain issue (not a PR) is handled by droid-issue.yml instead, so this job skips it.
+#
+# Loop guard: the comment must START with "@droid", come from the owner, an org member or a
+# collaborator, and be on an open PR. "@droid fix" runs with DROID_PR_TOKEN (see below), so Droid's
+# replies are posted as that user, and those replies can quote "@droid fix" mid-text ("Comment
+# @droid fix again..."). Comments made with a PAT trigger workflows, so a contains() check here
+# made every reply start the next run (PR #8 got 100+ replies).
 # Setup: https://docs.factory.com/automations/code-review-ci
 
 on:
@@ -15,8 +21,10 @@ jobs:
   command:
     name: Droid Command
     if: >-
-      contains(github.event.comment.body, '@droid') &&
-      (github.event_name == 'pull_request_review_comment' || github.event.issue.pull_request)
+      startsWith(github.event.comment.body, '@droid') &&
+      (github.event_name == 'pull_request_review_comment' || github.event.issue.pull_request) &&
+      (github.event.issue.state || github.event.pull_request.state) == 'open' &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -39,4 +47,4 @@ jobs:
         uses: Factory-AI/droid-action@main
         with:
           factory_api_key: ${{ secrets.FACTORY_API_KEY }}
-          github_token: ${{ contains(github.event.comment.body, '@droid fix') && secrets.DROID_PR_TOKEN || '' }}
+          github_token: ${{ startsWith(github.event.comment.body, '@droid fix') && secrets.DROID_PR_TOKEN || '' }}
