@@ -18,15 +18,16 @@ name: Droid Issue Task
 # auto-merge.yml arms GitHub auto-merge when the PR passes the guardrails.
 # Parallel runs: each issue runs in its own job and branch (concurrency is per issue).
 #
-# Model (optional): repository variable DROID_MODEL.
-#   empty               Factory's default model, billed in Factory credits
-#   a Factory model ID  e.g. claude-opus-5-5, billed in Factory credits
-#   custom:<id>         BYOK model from .factory/byok.json (e.g. custom:openrouter-sonnet), billed by
-#                       the provider; needs the OPENROUTER_API_KEY secret. Subagents inherit the model.
+# Model (repository variables, chosen by .github/scripts/droid-model.sh; subagents inherit it):
+#   DROID_BYOK_MODEL  optional custom:<id> model from .factory/byok.json (e.g. custom:openrouter-sonnet),
+#                     billed by the provider. Used only when BYOK is configured (OPENROUTER_API_KEY set,
+#                     id defined in byok.json); otherwise the run falls back to DROID_MODEL with a warning.
+#   DROID_MODEL       default model, billed in Factory credits: a Factory model ID such as
+#                     claude-opus-5-5. Empty = Factory's default model.
 #
 # Secrets:
 #   FACTORY_API_KEY  required
-#   OPENROUTER_API_KEY  required only when DROID_MODEL is a custom: (BYOK) model
+#   OPENROUTER_API_KEY  optional; enables DROID_BYOK_MODEL
 #   DROID_PR_TOKEN   optional fine-grained PAT (contents + pull requests: read/write).
 #                    PRs opened with the default GITHUB_TOKEN do not trigger other
 #                    workflows, so without it the PR gets no CI run and no Droid review.
@@ -123,6 +124,19 @@ jobs:
           curl --retry 5 --retry-delay 2 --retry-all-errors -fsSL https://app.factory.ai/cli | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      # BYOK model if configured, else the default model (see the header). The checkout is the default
+      # branch, so the script and byok.json are trusted. KEY_MODE=env keeps the key out of the settings
+      # file: droid exec reads ${OPENROUTER_API_KEY} from the next step's environment.
+      - name: Select model
+        id: model
+        env:
+          DEFAULT_MODEL: ${{ vars.DROID_MODEL }}
+          BYOK_MODEL: ${{ vars.DROID_BYOK_MODEL }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          BYOK_FILE: .factory/byok.json
+          KEY_MODE: env
+        run: bash .github/scripts/droid-model.sh
+
       # --auto high: in droid exec the Task tool (delegation to the subagents in .factory/droids/) is
       # only allowed at high autonomy; at medium it is blocked even with --add-tools Task. High also
       # permits riskier shell commands (force push, deploys), which this job contains: the checkout has
@@ -131,40 +145,33 @@ jobs:
       - name: Run Droid
         env:
           FACTORY_API_KEY: ${{ secrets.FACTORY_API_KEY }}
-          DROID_MODEL: ${{ vars.DROID_MODEL }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OPENROUTER_API_KEY: ${{ steps.model.outputs.billing == 'byok' && secrets.OPENROUTER_API_KEY || '' }}
+          MODEL: ${{ steps.model.outputs.model }}
+          SETTINGS: ${{ steps.model.outputs.settings }}
+          MODEL_LABEL: ${{ steps.model.outputs.label }}
+          BILLING: ${{ steps.model.outputs.billing }}
         run: |
           git rev-parse HEAD > "$RUNNER_TEMP/base-sha"
           result="$RUNNER_TEMP/droid-result.json"
           usage="$RUNNER_TEMP/droid-usage.md"
           model_args=()
-          if [ -n "$DROID_MODEL" ]; then model_args=(-m "$DROID_MODEL"); fi
-          case "$DROID_MODEL" in
-            custom:*)
-              # BYOK: models defined in .factory/byok.json (default branch checkout), key from the env.
-              if [ -z "$OPENROUTER_API_KEY" ]; then
-                echo "::error::DROID_MODEL=$DROID_MODEL is a BYOK model but the OPENROUTER_API_KEY secret is not set."
-                exit 1
-              fi
-              model_args+=(--settings "$GITHUB_WORKSPACE/.factory/byok.json")
-              ;;
-          esac
-          echo "Model: ${DROID_MODEL:-Factory default}"
+          if [ -n "$MODEL" ]; then model_args+=(-m "$MODEL"); fi
+          if [ -n "$SETTINGS" ]; then model_args+=(--settings "$SETTINGS"); fi
           set +e
-          droid exec --auto medium --cwd "$GITHUB_WORKSPACE" "${model_args[@]}" \
+          droid exec --auto high --cwd "$GITHUB_WORKSPACE" "${model_args[@]}" \
             -f "$RUNNER_TEMP/droid-prompt.md" -o json > "$result"
           code=$?
           set -e
           # Usage for the PR body and the job summary (cost per PR).
-          jq -r --arg model "${DROID_MODEL:-Factory default}" \
+          jq -r --arg model "$MODEL_LABEL" \
             '"| Model | Factory credits | Input tokens | Output tokens | Cache read tokens | Turns | Duration |",
                  "|---|---|---|---|---|---|---|",
                  "| \($model) | \(.usage.factory_credits // "n/a") | \(.usage.input_tokens // "n/a") | \(.usage.output_tokens // "n/a") | \(.usage.cache_read_input_tokens // "n/a") | \(.num_turns // "n/a") | \((.duration_ms // 0) / 1000 | floor)s |"' \
             "$result" > "$usage" 2>/dev/null \
             || echo "Usage not available (droid exec output was not JSON)." > "$usage"
-          case "$DROID_MODEL" in custom:*)
-            echo "BYOK model: the provider bills the model usage (see OpenRouter's activity page), not Factory credits." >> "$usage" ;;
-          esac
+          if [ "$BILLING" = "byok" ]; then
+            echo "BYOK model: the provider bills the model usage (see OpenRouter's activity page), not Factory credits." >> "$usage"
+          fi
           { echo "### Droid usage"; cat "$usage"; } >> "$GITHUB_STEP_SUMMARY"
           if [ "$code" -ne 0 ] || [ "$(jq -r '.is_error // false' "$result" 2>/dev/null)" = "true" ]; then
             echo "::error::droid exec failed (exit $code)"

@@ -11,6 +11,9 @@
 #                other risky commands with YOUR local credentials, so watch those runs.
 #   --model      Factory model ID, or a BYOK model from .factory/byok.json such as
 #                custom:openrouter-sonnet (needs OPENROUTER_API_KEY in the environment).
+#                Without --model, the repository variables decide, as in CI: DROID_BYOK_MODEL when
+#                BYOK is configured, else DROID_MODEL, else Factory's default model. A BYOK model
+#                without OPENROUTER_API_KEY falls back to DROID_MODEL (Factory credits) with a warning.
 #   --open-prs   commit, push and open a PR per run that changed files (adds the "automerge"
 #                label to the PR when the issue has it).
 #
@@ -43,14 +46,22 @@ out="$root/.droid-runs/$stamp"
 wt_root="$(dirname "$root")/$repo_name-worktrees"
 mkdir -p "$out" "$wt_root"
 
-model_args=()
-if [ -n "$model" ]; then model_args=(-m "$model"); fi
+# Same model selection and BYOK fallback as CI (.github/scripts/droid-model.sh).
+default_model=$(gh variable get DROID_MODEL 2> /dev/null || true)
+byok_model=""
 case "$model" in
-  custom:*)
-    [ -n "${OPENROUTER_API_KEY:-}" ] || { echo "--model $model is a BYOK model: set OPENROUTER_API_KEY first" >&2; exit 2; }
-    model_args+=(--settings "$root/.factory/byok.json") ;;
+  "") byok_model=$(gh variable get DROID_BYOK_MODEL 2> /dev/null || true) ;;
+  custom:*) byok_model="$model" ;;
+  *) default_model="$model" ;;
 esac
-echo "Model: ${model:-Factory default}"
+GITHUB_OUTPUT="$out/model.out" RUNNER_TEMP="$out" DEFAULT_MODEL="$default_model" BYOK_MODEL="$byok_model" \
+  BYOK_FILE="$root/.factory/byok.json" KEY_MODE=env bash "$root/.github/scripts/droid-model.sh"
+model=$(sed -n 's/^model=//p' "$out/model.out")
+settings=$(sed -n 's/^settings=//p' "$out/model.out")
+model_label=$(sed -n 's/^label=//p' "$out/model.out")
+model_args=()
+if [ -n "$model" ]; then model_args+=(-m "$model"); fi
+if [ -n "$settings" ]; then model_args+=(--settings "$settings"); fi
 
 git -C "$root" fetch --quiet origin main
 
@@ -81,7 +92,7 @@ summary="$out/summary.md"
 {
   echo "# Parallel Droid run $stamp"
   echo
-  echo "Model: ${model:-Factory default}"
+  echo "Model: $model_label"
   echo
   echo "| Issue | Exit | Error | Factory credits | Input tokens | Output tokens | Turns | Wall time | Files changed | PR |"
   echo "|---|---|---|---|---|---|---|---|---|---|"
