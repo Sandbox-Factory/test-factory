@@ -37,7 +37,7 @@ A PR is auto-merged only when **all** of these hold:
 
 1. It opted in with the `automerge` label (copied from the issue for Droid PRs) and has no `do-not-merge` label.
 2. It comes from a branch in this repo (not a fork) and is not a draft.
-3. It changes ≤ 15 files and ≤ 300 lines (`AUTOMERGE_MAX_FILES` / `AUTOMERGE_MAX_LINES`).
+3. It changes ≤ 30 files and ≤ 1200 lines. To change the limits, set the repository variables `AUTOMERGE_MAX_FILES` / `AUTOMERGE_MAX_LINES`.
 4. No changed path matches [protected-paths.txt](../../.github/automerge/protected-paths.txt): `.github/`, `.factory/`, `AGENTS.md`, `*.csproj`, `*.slnx`, `appsettings*.json`, anything with `auth`, `Migrations/`, Dockerfiles, infra and Terraform, and patient/PHI/PII files.
 5. GitHub branch protection passes: `Build and Unit Tests` and `Droid Review` are green, and every review conversation is resolved.
 
@@ -60,6 +60,7 @@ Prerequisites: admin on the sandbox repo, a Factory account and API key.
 4. **Repo settings, labels, branch protection:** `bash scripts/setup-github.sh`. This **replaces** the current classic protection on `main`: it drops the 1-approval requirement and the bypass list, and adds `Droid Review` as a required check with code-owner review. Run it after step 3. If you run it earlier, the `Droid Review` check that is now required blocks the PR from step 3 until that review has run.
 5. **Ruleset check.** The existing ruleset `base` also applies to `main`. Its pull-request rule has `require_extra_approval_for_unattributed_changes: true`. If Droid- or bot-pushed commits make GitHub ask for an approval, note it in the write-up and decide whether to turn that rule off for the sandbox.
 6. **Optional:** set the repository variable `AUTOMERGE_ENABLED=true` (any value other than `false` keeps auto-merge enabled).
+7. **Optional, BYOK (your own model provider):** add the secret `OPENROUTER_API_KEY` and set the repository variable `DROID_MODEL` to a model from [.factory/byok.json](../../.factory/byok.json), e.g. `custom:openrouter-sonnet` or `custom:openrouter-haiku`. `droid-issue.yml` then runs the parent Droid and its subagents on that model, billed by OpenRouter instead of Factory credits. Leave `DROID_MODEL` empty for Factory's default model, or set it to a Factory model ID. Locally: `OPENROUTER_API_KEY=... scripts/droid-parallel.sh --model custom:openrouter-haiku <issues>`. Review, `@droid` commands and CI Steward still use Factory models, because `droid-action` does not document BYOK.
 
 ## QA test plan
 

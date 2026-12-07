@@ -4,7 +4,7 @@
 # file touched by more than one run (= the runs stepped on each other).
 #
 # Usage:
-#   scripts/droid-parallel.sh [--open-prs] [--auto low|medium|high] <issue> <issue> [...]
+#   scripts/droid-parallel.sh [--open-prs] [--auto low|medium|high] [--model <id>] <issue> <issue> [...]
 #
 #   --auto       default medium. Use high for the subagents (implementer, test-writer, reviewer):
 #                droid exec only allows the Task tool at high. High also allows force pushes and
@@ -22,17 +22,19 @@ set -euo pipefail
 
 open_prs=false
 auto=medium
+model=""
 issues=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --open-prs) open_prs=true ;;
     --auto) auto="$2"; shift ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    --model) model="$2"; shift ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) issues+=("$1") ;;
   esac
   shift
 done
-[ ${#issues[@]} -ge 1 ] || { echo "usage: $0 [--open-prs] [--auto level] <issue> [<issue> ...]" >&2; exit 2; }
+[ ${#issues[@]} -ge 1 ] || { echo "usage: $0 [--open-prs] [--auto level] [--model id] <issue> [<issue> ...]" >&2; exit 2; }
 
 root=$(git rev-parse --show-toplevel)
 repo_name=$(basename "$root")
@@ -40,6 +42,15 @@ stamp=$(date +%Y%m%d-%H%M%S)
 out="$root/.droid-runs/$stamp"
 wt_root="$(dirname "$root")/$repo_name-worktrees"
 mkdir -p "$out" "$wt_root"
+
+model_args=()
+if [ -n "$model" ]; then model_args=(-m "$model"); fi
+case "$model" in
+  custom:*)
+    [ -n "${OPENROUTER_API_KEY:-}" ] || { echo "--model $model is a BYOK model: set OPENROUTER_API_KEY first" >&2; exit 2; }
+    model_args+=(--settings "$root/.factory/byok.json") ;;
+esac
+echo "Model: ${model:-Factory default}"
 
 git -C "$root" fetch --quiet origin main
 
@@ -55,7 +66,7 @@ for n in "${issues[@]}"; do
 
   echo "Starting Droid for issue #$n in $wt"
   starts[$n]=$(date +%s)
-  ( droid exec --auto "$auto" --cwd "$wt" -f "$out/issue-$n.prompt.md" -o json \
+  ( droid exec --auto "$auto" --cwd "$wt" "${model_args[@]}" -f "$out/issue-$n.prompt.md" -o json \
       > "$out/issue-$n.json" 2> "$out/issue-$n.stderr.log"
     echo $? > "$out/issue-$n.exit" ) &
   pids[$n]=$!
@@ -69,6 +80,8 @@ for n in "${issues[@]}"; do wait "${pids[$n]}" || true; done
 summary="$out/summary.md"
 {
   echo "# Parallel Droid run $stamp"
+  echo
+  echo "Model: ${model:-Factory default}"
   echo
   echo "| Issue | Exit | Error | Factory credits | Input tokens | Output tokens | Turns | Wall time | Files changed | PR |"
   echo "|---|---|---|---|---|---|---|---|---|---|"
