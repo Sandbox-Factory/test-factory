@@ -9,7 +9,6 @@
 /AGENTS.md                      @polinaHubko
 
 # Build, dependencies and configuration
-*.csproj                        @polinaHubko
 *.slnx                          @polinaHubko
 Directory.Build.*               @polinaHubko
 Directory.Packages.props        @polinaHubko
