@@ -8,7 +8,6 @@
 ^AGENTS\.md$
 
 # Build, dependencies and configuration
-\.csproj$
 \.slnx?$
 (^|/)Directory\.(Build|Packages)\.
 (^|/)nuget\.config$
