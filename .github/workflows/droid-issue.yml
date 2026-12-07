@@ -169,6 +169,8 @@ jobs:
           ISSUE_TITLE: ${{ github.event.issue.title }}
           BASE: ${{ github.event.repository.default_branch }}
           AUTOMERGE: ${{ contains(github.event.issue.labels.*.name, 'automerge') }}
+          HAS_PAT: ${{ secrets.DROID_PR_TOKEN != '' && 'yes' || '' }}
+          ACTIONS_TOKEN: ${{ github.token }}
         run: |
           body="$RUNNER_TEMP/pr-body.md"
           {
@@ -188,8 +190,16 @@ jobs:
           } > "$body"
           labels=()
           if [ "$AUTOMERGE" = "true" ]; then labels=(--label automerge); fi
-          pr_url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" \
-            --title "$ISSUE_TITLE" --body-file "$body" "${labels[@]}")
+          if ! pr_url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" \
+              --title "$ISSUE_TITLE" --body-file "$body" "${labels[@]}"); then
+            compare="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BASE...$BRANCH?expand=1"
+            if [ -z "$HAS_PAT" ]; then
+              echo "::error::Could not open the PR with GITHUB_TOKEN. Add the DROID_PR_TOKEN secret (fine-grained PAT: contents, pull requests, issues read/write)."
+            fi
+            GH_TOKEN="$ACTIONS_TOKEN" gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
+              --body "Droid pushed \`$BRANCH\` but could not open the PR. Open it here: $compare"
+            exit 1
+          fi
           gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "Droid opened $pr_url"
 
       - name: Report no changes
