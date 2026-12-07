@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using TestFactory.Api.Data;
 using TestFactory.Api.Errors;
 using TestFactory.Api.Services;
 
@@ -11,6 +13,9 @@ builder.Services.AddSingleton<IWeatherForecastService, WeatherForecastService>()
 builder.Services.AddControllers();
 builder.Services.AddApiErrorHandling();
 builder.Services.AddHealthChecks().AddExpenseDbHealthCheck(builder.Configuration);
+builder.Services.AddDbContext<AppDbContext>(options => options
+    .UseNpgsql(builder.Configuration.GetExpenseDbConnectionString())
+    .UseSnakeCaseNamingConvention());
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 
