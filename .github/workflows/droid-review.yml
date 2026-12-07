@@ -3,6 +3,11 @@ name: Droid Review
 # Automatic Droid code review (and security review) on every non-draft PR.
 # Setup: https://docs.factory.com/automations/code-review-ci
 # Requires the FACTORY_API_KEY secret and the Factory Droid GitHub App installed on this repo.
+#
+# Gate: Droid's findings block merge as unresolved review threads (branch protection requires
+# conversation resolution), not through the check's result. The "Droid Review" check passes once
+# the review has finished (fail_on_severity: off in .factory/review.yaml). It stays a required
+# check so that auto-merge waits until Droid has posted its threads.
 
 on:
   pull_request:
@@ -31,56 +36,13 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # Gating (fail_on_severity, security blocking) lives in .factory/review.yaml on the base
-      # branch, so a PR cannot weaken its own review by editing this file.
+      # Review settings (fail_on_severity, security blocking, ...) live in .factory/review.yaml on
+      # the base branch, so a PR cannot weaken its own review by editing this file.
       - name: Run Droid review
         uses: Factory-AI/droid-action@main
         with:
           factory_api_key: ${{ secrets.FACTORY_API_KEY }}
           automatic_review: 'true'
-
-  # "PR babysitter" for review findings: if the Droid Review check FAILED (P0/P1 findings),
-  # ask Droid to fix them by posting "@droid fix" (handled by droid.yml), at most
-  # MAX_FIX_REQUESTS times per PR. The comment must be posted with DROID_PR_TOKEN (a PAT):
-  # comments made with GITHUB_TOKEN do not trigger workflows. Skipped when that secret is missing.
-  request-fix:
-    name: Request Droid fix
-    needs: review
-    if: >-
-      always() && needs.review.result != 'skipped' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      checks: read
-      pull-requests: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      PAT: ${{ secrets.DROID_PR_TOKEN }}
-      PR: ${{ github.event.pull_request.number }}
-      SHA: ${{ github.event.pull_request.head.sha }}
-      MAX_FIX_REQUESTS: 2
-    steps:
-      - name: Request fix when Droid Review failed
-        run: |
-          conclusion=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=Droid%20Review" \
-            --jq '[.check_runs[] | select(.status == "completed")] | sort_by(.completed_at) | last | .conclusion // "none"')
-          echo "Droid Review conclusion for ${SHA:0:7}: $conclusion"
-          [ "$conclusion" = "failure" ] || exit 0
-          if [ -z "$PAT" ]; then
-            echo "::warning::Droid Review failed but DROID_PR_TOKEN is not set; comment '@droid fix' manually."
-            exit 0
-          fi
-          marker='<!-- droid-fix-request -->'
-          sent=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
-            --jq "[.[] | select(.body | contains(\"$marker\"))] | length" | awk '{s+=$1} END {print s+0}')
-          if [ "$sent" -ge "$MAX_FIX_REQUESTS" ]; then
-            echo "::warning::Already requested $sent automatic fixes; a human needs to take over."
-            exit 0
-          fi
-          GH_TOKEN="$PAT" gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "@droid fix
-
-          Automatic request $((sent + 1))/$MAX_FIX_REQUESTS: Droid Review failed on ${SHA:0:7}. $marker"
 
   # Auto-resolve workaround: on a new commit the review replies "✅ Fixed in <sha>." to findings
   # that are fixed and then tries to resolve those threads, but its Factory app token (contents:
@@ -141,3 +103,64 @@ jobs:
               --jq '.data.resolveReviewThread.thread.isResolved' >/dev/null
             echo "Resolved thread $id"
           done
+
+  # "PR babysitter" for review findings: if Droid threads are still unresolved after the review
+  # (and after the job above), ask Droid to fix them by posting "@droid fix" (handled by
+  # droid.yml), at most MAX_FIX_REQUESTS times per PR. The comment must be posted with
+  # DROID_PR_TOKEN (a PAT): comments made with GITHUB_TOKEN do not trigger workflows.
+  # Skipped when that secret is missing.
+  request-fix:
+    name: Request Droid fix
+    needs: [review, resolve-fixed-threads]
+    if: >-
+      always() && needs.review.result != 'skipped' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PAT: ${{ secrets.DROID_PR_TOKEN }}
+      PR: ${{ github.event.pull_request.number }}
+      SHA: ${{ github.event.pull_request.head.sha }}
+      DROID_LOGIN: factory-droid
+      MAX_FIX_REQUESTS: 2
+    steps:
+      - name: Request fix for unresolved Droid threads
+        run: |
+          open=$(gh api graphql --paginate \
+            -F owner="${GITHUB_REPOSITORY%/*}" -F repo="${GITHUB_REPOSITORY#*/}" -F pr="$PR" \
+            -f query='
+              query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) {
+                repository(owner: $owner, name: $repo) {
+                  pullRequest(number: $pr) {
+                    reviewThreads(first: 100, after: $endCursor) {
+                      pageInfo { hasNextPage endCursor }
+                      nodes {
+                        isResolved
+                        opener: comments(first: 1) { nodes { author { login } } }
+                      }
+                    }
+                  }
+                }
+              }' \
+            --jq "[.data.repository.pullRequest.reviewThreads.nodes[]
+              | select((.isResolved | not) and .opener.nodes[0].author.login == \"$DROID_LOGIN\")]
+              | length" | awk '{s+=$1} END {print s+0}')
+          echo "Unresolved Droid threads after reviewing ${SHA:0:7}: $open"
+          [ "$open" -gt 0 ] || exit 0
+          if [ -z "$PAT" ]; then
+            echo "::warning::$open Droid threads are unresolved but DROID_PR_TOKEN is not set; comment '@droid fix' manually."
+            exit 0
+          fi
+          marker='<!-- droid-fix-request -->'
+          sent=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq "[.[] | select(.body | contains(\"$marker\"))] | length" | awk '{s+=$1} END {print s+0}')
+          if [ "$sent" -ge "$MAX_FIX_REQUESTS" ]; then
+            echo "::warning::Already requested $sent automatic fixes; a human needs to take over."
+            exit 0
+          fi
+          GH_TOKEN="$PAT" gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "@droid fix
+
+          Automatic request $((sent + 1))/$MAX_FIX_REQUESTS: $open Droid review threads are unresolved on ${SHA:0:7}. $marker"

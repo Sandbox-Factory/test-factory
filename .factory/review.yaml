@@ -32,11 +32,14 @@ review_ignore_paths:
   - "**/*.md"
   - "docs/**"
 
-# Gate: the "Droid Review" check FAILS on P0/P1 findings (P2 findings leave it neutral, which
-# GitHub treats as passing). "Droid Review" is a required check, so a failing review blocks merge.
-fail_on_severity: P1
-security_block_on_critical: true
-security_block_on_high: true
+# Gate: findings do NOT fail the "Droid Review" check. Every finding is an inline thread, and branch
+# protection requires conversation resolution, so any unresolved Droid thread (P0-P2, security
+# included) blocks merge until Droid marks it fixed or a person resolves it. The check stays
+# required only so that merges wait until the review has finished and posted its threads.
+# ("" = no severity gate; "off" is accepted only as an action input, not in this file.)
+fail_on_severity: ""
+security_block_on_critical: false
+security_block_on_high: false
 
 auto_review:
   enabled: true
