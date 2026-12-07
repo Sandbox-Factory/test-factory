@@ -10,6 +10,26 @@ review_incremental: true
 review_auto_resolve: true
 review_severity_threshold: P2
 
+# Files Droid does not review, so it raises no findings there and "@droid fix" never edits them.
+# Docs are skipped because setup instructions often contain example connection strings
+# ("Password=<...>"), and droid-action refuses to fix any file containing text that looks like a credential.
+# Setting this replaces the built-in list, so the first block repeats the defaults.
+review_ignore_paths:
+  # droid-action defaults
+  - "**/*.lock"
+  - "**/*.lockb"
+  - "**/package-lock.json"
+  - "**/pnpm-lock.yaml"
+  - "**/go.sum"
+  - "**/dist/**"
+  - "**/build/**"
+  - "**/coverage/**"
+  - "**/*.generated.*"
+  - "**/generated/**"
+  # Documentation
+  - "**/*.md"
+  - "docs/**"
+
 # Gate: the "Droid Review" check FAILS on P0/P1 findings (P2 findings leave it neutral, which
 # GitHub treats as passing). "Droid Review" is a required check, so a failing review blocks merge.
 fail_on_severity: P1
