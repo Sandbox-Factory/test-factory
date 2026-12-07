@@ -2,6 +2,7 @@ name: Droid Commands
 
 # Responds to @droid commands on pull requests (e.g. "@droid review", "@droid security", "@droid fix").
 # Comment-triggered workflows run from the default branch, so this only works once merged to main.
+# "@droid" on a plain issue (not a PR) is handled by droid-issue.yml instead, so this job skips it.
 # Setup: https://docs.factory.com/automations/code-review-ci
 
 on:

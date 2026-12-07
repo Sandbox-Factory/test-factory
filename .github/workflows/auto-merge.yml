@@ -1,0 +1,91 @@
+name: Auto-merge
+
+# Arms GitHub NATIVE auto-merge (squash) on PRs that pass the guardrails in
+# .github/automerge/check-eligibility.sh, and disarms it when a PR stops qualifying.
+# Factory/Droid never merges: GitHub merges once every required check passes
+# (Build and Unit Tests, Droid Review) and all conversations are resolved.
+#
+# pull_request_target runs this file and the policy from the BASE branch with a write token,
+# so a PR cannot edit its own eligibility rules. PR code is never checked out or run here.
+# It runs from the default branch, so it works once merged to main.
+#
+# Kill switch: set the repository variable AUTOMERGE_ENABLED to "false".
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review, converted_to_draft]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  auto-merge:
+    name: Auto-merge eligibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # enable/disable auto-merge
+      pull-requests: write # read PR, post the status comment
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      KILL_SWITCH: ${{ vars.AUTOMERGE_ENABLED == 'false' }}
+    steps:
+      - name: Checkout policy (base branch only)
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: .github/automerge
+          persist-credentials: false
+
+      - name: Check eligibility
+        id: check
+        run: bash .github/automerge/check-eligibility.sh "$PR"
+
+      - name: Enable auto-merge
+        if: steps.check.outputs.eligible == 'true' && steps.check.outputs.auto_merge_enabled != 'true' && env.KILL_SWITCH != 'true'
+        run: |
+          # GitHub refuses to arm auto-merge when the PR is already mergeable ("clean status").
+          # Then merge now: branch protection still rejects it unless every required check passed.
+          gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --auto --squash \
+            || gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --squash
+
+      - name: Disable auto-merge
+        if: (steps.check.outputs.eligible != 'true' || env.KILL_SWITCH == 'true') && steps.check.outputs.auto_merge_enabled == 'true'
+        run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --disable-auto
+
+      # One status comment per PR, updated in place. Only for PRs that opted in or had auto-merge on.
+      - name: Report
+        if: always() && (steps.check.outputs.has_opt_in_label == 'true' || steps.check.outputs.auto_merge_enabled == 'true')
+        env:
+          ELIGIBLE: ${{ steps.check.outputs.eligible }}
+          REASONS: ${{ steps.check.outputs.reasons }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          marker='<!-- auto-merge-status -->'
+          body="$RUNNER_TEMP/automerge-comment.md"
+          {
+            echo "$marker"
+            if [ "$KILL_SWITCH" = "true" ]; then
+              echo "**Auto-merge: off.** The repository kill switch \`AUTOMERGE_ENABLED=false\` is set."
+            elif [ "$ELIGIBLE" = "true" ]; then
+              echo "**Auto-merge: armed (GitHub native auto-merge, squash).** GitHub will merge this PR once the required checks (\`Build and Unit Tests\`, \`Droid Review\`) pass and all conversations are resolved. Add the \`do-not-merge\` label to stop it."
+            else
+              echo "**Auto-merge: not eligible.** A human must review and merge this PR."
+              echo
+              printf '%s\n' "$REASONS"
+            fi
+            echo
+            echo "<sub>Evaluated at ${SHA:0:7} by [Auto-merge]($RUN_URL). Policy: \`.github/automerge/\` on main.</sub>"
+          } > "$body"
+          cat "$body" >> "$GITHUB_STEP_SUMMARY"
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$body" > /dev/null
+          else
+            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$body"
+          fi

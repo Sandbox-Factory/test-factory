@@ -1,0 +1,26 @@
+# Paths that always need a human approval.
+# Branch protection has "Require review from Code Owners" on, with 0 required approvals otherwise:
+# PRs touching only other paths can merge on green checks; PRs touching these need a code owner.
+# Keep in sync with .github/automerge/protected-paths.txt (which keeps auto-merge off for them).
+# Replace @polinaHubko with a team (e.g. @Sandbox-Factory/platform) so the PR author is not the only owner.
+
+/.github/                       @polinaHubko
+/.factory/                      @polinaHubko
+/AGENTS.md                      @polinaHubko
+
+# Build, dependencies and configuration
+*.csproj                        @polinaHubko
+*.slnx                          @polinaHubko
+Directory.Build.*               @polinaHubko
+Directory.Packages.props        @polinaHubko
+nuget.config                    @polinaHubko
+appsettings*.json               @polinaHubko
+
+# Auth, migrations, infrastructure, PHI
+**/*Auth*                       @polinaHubko
+**/Migrations/                  @polinaHubko
+**/Dockerfile                   @polinaHubko
+/infra/                         @polinaHubko
+*.tf                            @polinaHubko
+**/*Patient*                    @polinaHubko
+**/*Phi*                        @polinaHubko

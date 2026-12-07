@@ -1,0 +1,25 @@
+# Droid code review configuration (Factory-AI/droid-action).
+# Read from the PR's BASE branch, so a PR cannot weaken its own review. Changes apply after merge.
+# Keys: https://github.com/Factory-AI/droid-action#base-branch-repository-configuration
+
+review_depth: deep
+review_summary: comment
+review_incremental: true
+# Resolve Droid's threads once it verifies they are fixed. Branch protection requires
+# conversation resolution, so unresolved Droid threads keep a PR from merging.
+review_auto_resolve: true
+review_severity_threshold: P2
+
+# Gate: the "Droid Review" check FAILS on P0/P1 findings (P2 findings leave it neutral, which
+# GitHub treats as passing). "Droid Review" is a required check, so a failing review blocks merge.
+fail_on_severity: P1
+security_block_on_critical: true
+security_block_on_high: true
+
+auto_review:
+  enabled: true
+  security: true
+  triggers: [opened, reopened, synchronize, ready_for_review]
+  drafts: false
+
+fix_mode: commit

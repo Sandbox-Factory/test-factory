@@ -1,0 +1,100 @@
+# Spike write-up: Factory as our software factory
+
+> Status: **draft**. Rows marked _TBD_ are filled in from the QA runs in [README.md](README.md#qa-test-plan). Statements marked **(docs)** come from Factory's documentation and the `Factory-AI/droid-action` source; confirm or correct them with test evidence.
+
+## Summary
+
+- Recommendation: _TBD: go / no-go / go with conditions_
+- One line on why: _TBD_
+
+## 1. Auto-merging PRs
+
+### Which mechanism merges
+
+- **(docs)** Factory does not merge PRs. `droid-action` reviews, comments, fixes and publishes a `Droid Review` check, and "Droid never approves or requests changes". The Factory App's Code Review screen lets a human merge.
+- In this sandbox the merge is done by **GitHub native auto-merge**. `auto-merge.yml` arms it (`gh pr merge --auto --squash`, as `github-actions[bot]`) only for PRs that pass our guardrails. GitHub merges once branch protection is satisfied.
+- Gating checks on `main`: `Build and Unit Tests` (GitHub Actions), `Droid Review` (Factory), conversation resolution, and code-owner review for protected paths.
+- Evidence (PR timeline): _TBD: link to the merged PR, "auto-merge enabled by ...", "merged by ..."_
+
+### Review as a gate
+
+- **(docs)** `Droid Review` is *success* when clean, *neutral* for non-blocking findings **or review errors**, and *failure* only at a configured threshold. GitHub counts *neutral* as passing, so **a review that errors out does not block merge**. Mitigation: _TBD (e.g. a check that the review actually ran, or a manual review for anything the review errored on)_.
+- Our threshold: fail on P0/P1 and on high/critical security findings (`.factory/review.yaml`, read from the base branch).
+- Observed: _TBD: false positives / false negatives on the T5 bug, review time, number of comments_
+
+### Babysitting (fixing CI and review comments)
+
+- **(docs)** There is no product called "PR Babysitter" in the current docs. The closest features are **CI Steward** (`ci_steward` mode of `droid-action`: retries flaky jobs, diagnoses failures, optionally commits a fix, with budgets and protected paths) and the **`@droid fix`** command for review findings.
+- In this sandbox: CI Steward runs on failed `PR Build and Unit Tests`, and a "Request Droid fix" job posts `@droid fix` when `Droid Review` fails (max 2 per PR).
+- Lead to check: the Droid CLI (1.27.0) has `SetPrAutofix` / `SetWorkstreamPrAutofix` ("Set PR Auto-fix") and automation tools (`CreateAutomation`, `RunAutomation`). These look like Factory's own hosted PR babysitting, outside GitHub Actions. Try them from the CLI or the Factory app and compare with CI Steward. _TBD_
+- Observed: _TBD: did it get the PR green? how many rounds? any bad fixes (weakened tests)?_
+
+### Guardrails
+
+| Rule | Where enforced |
+|---|---|
+| Opt-in `automerge` label, no `do-not-merge` | `auto-merge.yml` |
+| Same-repo branch, not draft | `auto-merge.yml` |
+| ≤ 15 files, ≤ 300 lines | `auto-merge.yml` |
+| Protected paths never auto-merge: `.github/`, `.factory/`, build/deps, `appsettings*`, auth, migrations, infra, PHI | `auto-merge.yml` + CODEOWNERS (human approval) + CI Steward `protected_paths` |
+| Required checks: build/tests, Droid Review; conversations resolved | Branch protection |
+| Policy can't be changed by the PR it applies to | `pull_request_target` + base-branch `review.yaml`/`droid-ci.yml` |
+| Kill switch | repo variable `AUTOMERGE_ENABLED=false` |
+| Rollback | `gh pr revert <n>` → normal PR flow |
+
+Proposed for production: _TBD (e.g. team CODEOWNERS, merge queue for parallel PRs, require "strict" up-to-date branches, max auto-merges per day, PHI path list from the real codebase)_
+
+## 2. Multiple agents and subagents
+
+### Parallel Droids
+
+| Mode | How | Ran in parallel? | Conflicts | Limits observed |
+|---|---|---|---|---|
+| GitHub Actions | one `droid-issue.yml` job per issue | _TBD_ | _TBD_ | _TBD_ |
+| CLI | `scripts/droid-parallel.sh` (git worktree per run) | _TBD_ | _TBD_ | _TBD_ |
+| Web (app.factory.ai) | separate sessions | _TBD_ | _TBD_ | _TBD_ |
+
+- **(docs)** `droid exec` supports parallel runs (shell `&`, `xargs -P`, Actions matrix) and `--worktree` isolation.
+- Agents don't edit each other's files at run time: each run has its own branch or worktree. Conflicts show up at **merge time**, when two PRs touch the same file. Mitigation: _TBD (merge queue / strict branch protection / ticket slicing)_.
+
+### Custom droids (subagents)
+
+- Defined in `.factory/droids/`: `implementer` (src only), `test-writer` (tests only), `reviewer` (read-only). The parent is told in `AGENTS.md` to delegate with the `Task` tool.
+- **(docs)** Subagents can't spawn subagents, run non-interactively, and with `tools: read-only` never run above low autonomy.
+- Observed: _TBD: were all three invoked? did the parent follow the order? quality vs. a single Droid? extra cost?_
+
+## 3. Cost per PR
+
+| PR | Ticket | Implementation credits | Review + fix credits | CI Steward credits | Total credits | ≈ USD | Actions minutes | Wall time ticket → merge |
+|---|---|---|---|---|---|---|---|---|
+| _TBD_ | | | | | | | | |
+
+Notes: implementation credits come from the PR body (*Droid usage*). The review, fix and steward actions don't print usage, so read them from the Factory dashboard.
+
+## 4. Evidence
+
+| AC | Test | Link(s) | Result |
+|---|---|---|---|
+| Droid opens a PR from a ticket | T1 | _TBD_ | _TBD_ |
+| Automatic review with inline comments | T2 | _TBD_ | _TBD_ |
+| PR merged with no merge click; mechanism + gating checks | T3 | _TBD_ | _TBD_ |
+| Failing CI / review → not merged | T4, T5 | _TBD_ | _TBD_ |
+| 2+ Droids in parallel without interference | T6 | _TBD_ | _TBD_ |
+| 2+ custom droids invoked by a parent | T7 | _TBD_ | _TBD_ |
+| End-to-end on a real low-risk task | T8 | _TBD_ | _TBD_ |
+
+## 5. Risks
+
+- **A review error passes the gate:** a neutral `Droid Review` (including review errors) counts as passing (see §1).
+- **Prompt injection via tickets:** issue text goes straight into the Droid prompt, and Droid runs with `FACTORY_API_KEY` in its environment and executes repo code (`dotnet test`). Only org members and collaborators can trigger it; keep it that way.
+- **PAT scope:** `DROID_PR_TOKEN` acts as a person. PRs it opens are authored by that person, who then can't approve them as code owner. Prefer a GitHub App or a bot account.
+- **Fixes that game CI:** CI Steward or `@droid fix` could weaken tests to go green. CI Steward is told not to, and `test-writer` is scoped to tests only, but check its diffs in T4.
+- **Workflow changes skip review:** `droid-action` refuses to run when the PR changes the workflow that calls it ("Workflow file differs from the version on the default branch"). Such a PR gets no Droid review. Its job still ends green but logs `The template is not valid ... action.yml (Line: 959, Col: 23): Error reading JToken`, an upstream bug in the skip path, seen in `v14` and `main`. Once `Droid Review` is required, these PRs need an admin to merge them. They touch `.github/` and need a human anyway.
+- **Action pinning:** workflows use `Factory-AI/droid-action@main`. Pin to a release tag or SHA before production use.
+- **Ruleset interaction:** the `base` ruleset's `require_extra_approval_for_unattributed_changes` may require approval for bot-pushed commits. _TBD: observed?_
+- _TBD: others found during testing_
+
+## 6. Recommendation and next steps
+
+- Go / no-go: _TBD_
+- Next steps: _TBD (e.g. pilot on one real repo with docs/test-only PRs eligible; GitHub App instead of PAT; merge queue; cost budget per month; review the false-negative rate after N PRs)_

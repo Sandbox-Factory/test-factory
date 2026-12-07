@@ -1,0 +1,26 @@
+# Extended regular expressions (grep -E), one per line, matched against each changed file path
+# (and the old path of renamed files). A PR touching any of them is never auto-merged.
+# Keep in sync with .github/CODEOWNERS.
+
+# Pipeline, agent config and policy
+^\.github/
+^\.factory/
+^AGENTS\.md$
+
+# Build, dependencies and configuration
+\.csproj$
+\.slnx?$
+(^|/)Directory\.(Build|Packages)\.
+(^|/)nuget\.config$
+(^|/)appsettings[^/]*\.json$
+
+# Auth, migrations, infrastructure
+[Aa]uth
+(^|/)Migrations/
+(^|/)Dockerfile
+(^|/)(infra|deploy|terraform|helm|k8s)/
+\.tf$
+
+# PHI / patient data
+[Pp]atient
+(^|/)[^/]*(Phi|PHI|Pii|PII)[^/]*$
