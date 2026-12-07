@@ -6,6 +6,9 @@
 # Usage:
 #   scripts/droid-parallel.sh [--open-prs] [--auto low|medium|high] [--model <id>] <issue> <issue> [...]
 #
+#   --auto       default medium. Use high for the subagents (implementer, test-writer, reviewer):
+#                droid exec only allows the Task tool at high. High also allows force pushes and
+#                other risky commands with YOUR local credentials, so watch those runs.
 #   --model      Factory model ID, or a BYOK model from .factory/byok.json such as
 #                custom:openrouter-sonnet (needs OPENROUTER_API_KEY in the environment).
 #   --open-prs   commit, push and open a PR per run that changed files (adds the "automerge"

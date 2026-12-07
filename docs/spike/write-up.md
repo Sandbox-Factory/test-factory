@@ -34,6 +34,9 @@
   - `@droid fix` only sees and edits the files named in the selected findings (the finding's path plus its `also_at` locations). It cannot create files or touch other files, and it does not run tests ("⚠️ Tests were not run"). A finding whose remedy is "add tests" can therefore never be fixed by it. Example: PR #6, finding `f-health-http-contract-untested` on `Program.cs:27`, where the reply was "proposals may only edit existing selected finding files … left open for a manual test addition".
   - Side effect of the PAT workaround: Droid's replies to fix commands are posted as the PAT owner, not `factory-droid[bot]`.
   - Corollary: a top-level `@droid fix` fails as a whole if any one of its files is blocked (credential check). Replying `@droid fix` inside a single finding's thread limits it to that finding.
+  - "Droid could not publish this fix. Fix may modify each selected finding file only once": the proposed fix listed one file twice, or touched a file outside the selected findings. This is the same file restriction again; reply `@droid fix` in a single finding's thread instead.
+  - **Comment loop (incident, PR #8):** because of the PAT workaround, Droid's replies are posted as a user, and a reply quoting "Comment @droid fix again…" re-triggered `droid.yml`, which matched any comment *containing* `@droid`. It posted 100+ replies on a merged PR until the workflow was disabled. Fix: `droid.yml` and `droid-issue.yml` now react only to comments that *start* with `@droid`, from owners, members or collaborators, and `droid.yml` also only on open PRs. Lesson: any bot running with a PAT needs an explicit loop guard.
+- Review auto-resolve (`review_auto_resolve: true`) does not fully work: on a new commit the review replies "✅ Fixed in <sha>." but the resolve call fails with "Resource not accessible by integration", because its app token is narrowed to contents: read. The threads stay open, which blocks merging under "require conversation resolution". Workaround: a `Resolve fixed Droid threads` job in `droid-review.yml` resolves those threads with `DROID_PR_TOKEN`, so they show as resolved by the PAT's owner.
 - Lead to check: the Droid CLI (1.27.0) has `SetPrAutofix` / `SetWorkstreamPrAutofix` ("Set PR Auto-fix") and automation tools (`CreateAutomation`, `RunAutomation`). These look like Factory's own hosted PR babysitting, outside GitHub Actions. Try them from the CLI or the Factory app and compare with CI Steward. _TBD_
 - Observed: _TBD: did it get the PR green? how many rounds? any bad fixes (weakened tests)?_
 
@@ -69,7 +72,8 @@ Proposed for production: _TBD (e.g. team CODEOWNERS, merge queue for parallel PR
 
 - Defined in `.factory/droids/`: `implementer` (src only), `test-writer` (tests only), `reviewer` (read-only). The parent is told in `AGENTS.md` to delegate with the `Task` tool.
 - **(docs)** Subagents can't spawn subagents, run non-interactively, and with `tools: read-only` never run above low autonomy.
-- Observed: _TBD: were all three invoked? did the parent follow the order? quality vs. a single Droid? extra cost?_
+- **Subagents need `--auto high` in `droid exec`.** The first CI run at `--auto medium` invoked none; the Droid reported "The Task tool … was not available in this run" and did everything itself (59 turns, 349 s, 464,636 credits). `droid exec --list-tools` (CLI 1.27.0) shows `Task` blocked at low and medium and allowed only at high, and `--add-tools Task` does not change that. `droid-issue.yml` now uses `--auto high`. The extra risk is contained because that job has no git or GitHub credentials. For local runs, `--auto high` also allows force pushes with your own credentials.
+- Observed: _TBD: with `--auto high`, were all three invoked? did the parent follow the order? quality vs. a single Droid? extra cost?_
 
 ## 3. Cost per PR
 

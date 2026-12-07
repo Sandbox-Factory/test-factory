@@ -3,8 +3,10 @@ name: Droid Issue Task
 # Hands a GitHub issue to Droid: Droid implements it on a new branch and this
 # workflow opens a pull request that closes the issue.
 #
-# Trigger: a comment containing "@droid" on an issue (not a PR), or a new issue whose
+# Trigger: a comment starting with "@droid" on an issue (not a PR), or a new issue whose
 # body contains "@droid". Only the repo owner, org members and collaborators can trigger it.
+# Comments must start with "@droid" so that replies quoting it, posted with the
+# DROID_PR_TOKEN PAT, cannot trigger new runs.
 # Comment-triggered workflows run from the default branch, so this works once merged to main.
 #
 # Factory-AI/droid-action has no issue -> PR mode yet (its "@droid" commands are PR-only),
@@ -45,7 +47,7 @@ jobs:
     if: >-
       !github.event.issue.pull_request && (
         (github.event_name == 'issue_comment'
-          && contains(github.event.comment.body, '@droid')
+          && startsWith(github.event.comment.body, '@droid')
           && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
         || (github.event_name == 'issues'
           && contains(github.event.issue.body, '@droid')
@@ -121,7 +123,11 @@ jobs:
           curl --retry 5 --retry-delay 2 --retry-all-errors -fsSL https://app.factory.ai/cli | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      # --auto medium: edits, builds and tests (Droid has no git credentials, so it cannot push).
+      # --auto high: in droid exec the Task tool (delegation to the subagents in .factory/droids/) is
+      # only allowed at high autonomy; at medium it is blocked even with --add-tools Task. High also
+      # permits riskier shell commands (force push, deploys), which this job contains: the checkout has
+      # no git credentials and no GitHub token is in this step's environment, so Droid cannot push or
+      # call the GitHub API. The runner is discarded after the job.
       - name: Run Droid
         env:
           FACTORY_API_KEY: ${{ secrets.FACTORY_API_KEY }}

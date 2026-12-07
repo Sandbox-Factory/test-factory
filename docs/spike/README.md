@@ -85,7 +85,7 @@ Use the [Droid task](../../.github/ISSUE_TEMPLATE/droid-task.yml) issue form. It
    > **Acceptance criteria:** `TemperatureK` is correct for -20, 0 and 54 °C; unit tests cover it.
 2. Expected: the PR has the `automerge` label. The **Auto-merge** status comment says "armed". The PR shows "Auto-merge enabled by github-actions". When `Build and Unit Tests` and `Droid Review` pass and conversations are resolved, the PR merges with no human action.
 3. Record from the PR timeline: who enabled auto-merge, who merged, the merge method, and the required checks listed in the merge box. The expected answer is *GitHub native auto-merge, enabled by github-actions[bot] (auto-merge.yml), gated by `Build and Unit Tests` + `Droid Review` + conversation resolution*.
-4. If Droid leaves P2 comments, the PR waits until those threads are resolved (by Droid's auto-resolve after a fix, or by a person). Record this as a finding.
+4. If Droid leaves P2 comments, the PR waits until those threads are resolved (by the "Resolve fixed Droid threads" job after Droid marks them fixed, or by a person). Record this as a finding.
 
 ### T4. A PR that fails CI is not merged (AC 4)
 
@@ -130,8 +130,9 @@ Run each of these and record wall time, credits and conflicts:
 1. The droids are in `.factory/droids/` (`implementer`, `test-writer`, `reviewer`). Confirm locally: start `droid` in the repo and run `/droids`. All three are listed as project droids.
 2. In any Droid run from T1/T3/T6, check the PR body summary. It must list the subagents invoked. For direct evidence, run locally:
    ```sh
-   droid exec --auto medium -o stream-json "Implement issue #<n> as described in AGENTS.md" | grep -i '"Task"'
+   droid exec --auto high -o stream-json "Implement issue #<n> as described in AGENTS.md" | grep -i '"Task"'
    ```
+   Use `--auto high`: in `droid exec`, the `Task` tool is blocked at `low`/`medium`, even with `--add-tools Task`. Check with `droid exec --auto medium --list-tools`.
    Expected: `tool_call` events for the `Task` tool with `subagent_type` `implementer`, `test-writer` and `reviewer`.
 
 ### T8. End-to-end on a real low-risk task (spike scope)
