@@ -1,5 +1,7 @@
 # Factory spike: sandbox setup and QA test plan
 
+> Note: the WeatherForecast sample that the example tickets below refer to has since been removed from the API.
+
 This repo is the sandbox for the Factory (factory.ai) spike: Droids take a ticket to a merged PR, with automatic review, CI fixing, guardrailed auto-merge, parallel runs and custom subagents. Record results in [write-up.md](write-up.md).
 
 ## How the pieces fit

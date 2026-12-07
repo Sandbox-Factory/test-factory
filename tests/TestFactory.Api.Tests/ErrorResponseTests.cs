@@ -140,12 +140,12 @@ public class ErrorResponseTests
     }
 
     [Fact]
-    public async Task Post_UnsupportedMethod_Returns405ProblemDetails()
+    public async Task Delete_UnsupportedMethod_Returns405ProblemDetails()
     {
         await using var factory = CreateFactory();
         using var client = factory.CreateClient();
 
-        var response = await client.DeleteAsync("/weatherforecast");
+        var response = await client.DeleteAsync("/test-errors/expenses");
 
         await AssertProblemAsync(response, HttpStatusCode.MethodNotAllowed);
     }
