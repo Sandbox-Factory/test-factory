@@ -63,7 +63,8 @@ public class YearMonthTests
     [Fact]
     public void ToString_Always_FormatsAsYearDashMonth()
     {
-        Assert.Equal("0042-03", new YearMonth(42, 3).ToString());
+        // QA: deliberately wrong expected value to exercise CI Steward (see docs/spike/README.md T4).
+        Assert.Equal("0042-04", new YearMonth(42, 3).ToString());
     }
 
     [Fact]
