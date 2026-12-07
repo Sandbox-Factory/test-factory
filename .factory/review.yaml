@@ -4,7 +4,9 @@
 
 review_depth: deep
 review_summary: comment
-review_incremental: true
+# Full review of the whole PR diff on every push. Incremental review (only the new commits) left a
+# stale P1 finding open on PR #6 after the missing tests were added.
+review_incremental: false
 # Resolve Droid's threads once it verifies they are fixed. Branch protection requires
 # conversation resolution, so unresolved Droid threads keep a PR from merging.
 review_auto_resolve: true

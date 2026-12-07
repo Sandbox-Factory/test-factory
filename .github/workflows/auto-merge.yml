@@ -37,6 +37,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       PR: ${{ github.event.pull_request.number }}
       KILL_SWITCH: ${{ vars.AUTOMERGE_ENABLED == 'false' }}
+      # Size limits; unset variables fall back to the script defaults (30 files, 1200 lines).
+      AUTOMERGE_MAX_FILES: ${{ vars.AUTOMERGE_MAX_FILES }}
+      AUTOMERGE_MAX_LINES: ${{ vars.AUTOMERGE_MAX_LINES }}
     steps:
       - name: Checkout policy (base branch only)
         uses: actions/checkout@v5
