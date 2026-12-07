@@ -1,0 +1,115 @@
+using System.Diagnostics;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
+using Npgsql;
+
+namespace TestFactory.Api.Errors;
+
+/// <summary>Turns exceptions thrown by the API into ProblemDetails responses.</summary>
+public sealed class GlobalExceptionHandler(
+    IProblemDetailsService problemDetailsService,
+    IHostEnvironment environment,
+    ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
+{
+    // EF Core is not referenced by this project, so its exception is recognised by name.
+    public const string DbUpdateConcurrencyExceptionTypeName = "Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException";
+
+    public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
+    {
+        var problem = Map(exception);
+
+        if (problem.Status == StatusCodes.Status500InternalServerError)
+        {
+            var traceId = GetTraceId(httpContext);
+            logger.LogError(exception, "Unhandled exception for {Method} {Path}. TraceId: {TraceId}",
+                httpContext.Request.Method, httpContext.Request.Path, traceId);
+
+            if (environment.IsDevelopment())
+            {
+                problem.Extensions["exception"] = exception.GetType().FullName;
+                problem.Extensions["stackTrace"] = exception.ToString();
+            }
+        }
+
+        httpContext.Response.StatusCode = problem.Status ?? StatusCodes.Status500InternalServerError;
+
+        return await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = httpContext,
+            ProblemDetails = problem,
+            Exception = exception,
+        });
+    }
+
+    /// <summary>Maps an exception to the ProblemDetails returned to the client.</summary>
+    public static ProblemDetails Map(Exception exception)
+    {
+        if (IsConcurrencyConflict(exception))
+        {
+            return Problem(StatusCodes.Status409Conflict, "Conflict",
+                "The resource was changed by someone else. Reload it and try again.");
+        }
+
+        switch (exception)
+        {
+            case NotFoundException:
+                return Problem(StatusCodes.Status404NotFound, "Not Found", exception.Message);
+            case ConflictException:
+                return Problem(StatusCodes.Status409Conflict, "Conflict", exception.Message);
+            case RequestValidationException validation:
+                return new ValidationProblemDetails(new Dictionary<string, string[]>
+                {
+                    [validation.Field] = [validation.Message],
+                })
+                {
+                    Status = StatusCodes.Status400BadRequest,
+                };
+        }
+
+        // Constraint details (table, column, values) are not returned because they reveal the schema.
+        return FindPostgresException(exception)?.SqlState switch
+        {
+            PostgresErrorCodes.UniqueViolation => Problem(StatusCodes.Status409Conflict, "Conflict",
+                "A resource with the same unique value already exists."),
+            PostgresErrorCodes.ForeignKeyViolation => Problem(StatusCodes.Status400BadRequest, "Bad Request",
+                "The request refers to a resource that does not exist or is still in use."),
+            PostgresErrorCodes.CheckViolation => Problem(StatusCodes.Status400BadRequest, "Bad Request",
+                "The request contains a value that is not allowed."),
+            _ => Problem(StatusCodes.Status500InternalServerError, "Internal Server Error",
+                "An unexpected error occurred. Quote the traceId when reporting the problem."),
+        };
+    }
+
+    private static ProblemDetails Problem(int status, string title, string detail) =>
+        new() { Status = status, Title = title, Detail = detail };
+
+    private static bool IsConcurrencyConflict(Exception exception)
+    {
+        for (var type = exception.GetType(); type is not null; type = type.BaseType)
+        {
+            if (type.FullName == DbUpdateConcurrencyExceptionTypeName)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // EF Core wraps database errors (DbUpdateException), so the whole inner chain is searched.
+    private static PostgresException? FindPostgresException(Exception exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException postgres)
+            {
+                return postgres;
+            }
+        }
+
+        return null;
+    }
+
+    internal static string GetTraceId(HttpContext httpContext) =>
+        Activity.Current?.Id ?? httpContext.TraceIdentifier;
+}
