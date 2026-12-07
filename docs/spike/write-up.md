@@ -46,7 +46,7 @@
 | ≤ 15 files, ≤ 300 lines | `auto-merge.yml` |
 | Protected paths never auto-merge: `.github/`, `.factory/`, build/deps, `appsettings*`, auth, migrations, infra, PHI | `auto-merge.yml` + CODEOWNERS (human approval) + CI Steward `protected_paths` |
 | Required checks: build/tests, Droid Review; conversations resolved | Branch protection |
-| Policy can't be changed by the PR it applies to | `pull_request_target` + base-branch `review.yaml`/`droid-ci.yml` |
+| Policy can't be changed by the PR it applies to | eligibility script and paths checked out from the base commit; base-branch `review.yaml`/`droid-ci.yml`; edits to `.github/` need a code owner |
 | Kill switch | repo variable `AUTOMERGE_ENABLED=false` |
 | Rollback | `gh pr revert <n>` → normal PR flow |
 
@@ -98,6 +98,7 @@ Notes: implementation credits come from the PR body (*Droid usage*). The review,
 - **PAT scope:** `DROID_PR_TOKEN` acts as a person. PRs it opens are authored by that person, who then can't approve them as code owner. Prefer a GitHub App or a bot account.
 - **Fixes that game CI:** CI Steward or `@droid fix` could weaken tests to go green. CI Steward is told not to, and `test-writer` is scoped to tests only, but check its diffs in T4.
 - **Workflow changes skip review:** `droid-action` refuses to run when the PR changes the workflow that calls it ("Workflow file differs from the version on the default branch"). Such a PR gets no Droid review. Its job still ends green but logs `The template is not valid ... action.yml (Line: 959, Col: 23): Error reading JToken`, an upstream bug in the skip path, seen in `v14` and `main`. Once `Droid Review` is required, these PRs need an admin to merge them. They touch `.github/` and need a human anyway.
+- **`pull_request_target` is blocked by default** in public repos (GitHub, enforced since Dec 2, 2026). `auto-merge.yml` failed to start on every run until it moved to `pull_request`. Any Factory template that relies on `pull_request_target` would need an Actions policy that allows the event.
 - **Action pinning:** workflows use `Factory-AI/droid-action@main`. Pin to a release tag or SHA before production use.
 - **Ruleset interaction:** the `base` ruleset's `require_extra_approval_for_unattributed_changes` may require approval for bot-pushed commits. _TBD: observed?_
 - _TBD: others found during testing_

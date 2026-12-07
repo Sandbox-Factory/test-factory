@@ -43,7 +43,7 @@ A PR is auto-merged only when **all** of these hold:
 
 Independently of the label, CODEOWNERS plus "Require review from Code Owners" forces a human approval on the protected paths, even if someone arms auto-merge by hand.
 
-The policy and the review gating are read from **main** (`pull_request_target`, base-branch `.factory/review.yaml`), so a PR cannot loosen its own rules. Changing them is itself a protected-path change.
+The eligibility script, the protected-path list and the review gating are read from the **base** commit (`.github/automerge/`, `.factory/review.yaml`), so a PR cannot loosen its own rules. A PR could still edit `auto-merge.yml` itself. It runs on `pull_request`, because GitHub blocks `pull_request_target` in public repos since Dec 2, 2026. But any such edit is a protected-path change, so CODEOWNERS requires a human approval before it can merge.
 
 **Kill switch:** set the repository variable `AUTOMERGE_ENABLED` to `false`. Armed PRs are disarmed on their next event; run `gh pr merge <n> --disable-auto` to disarm one immediately.
 **Rollback:** `gh pr revert <n>` (or the Revert button on the merged PR) opens a revert PR; it goes through the same checks.
@@ -56,7 +56,7 @@ Prerequisites: admin on the sandbox repo, a Factory account and API key.
 2. **Secrets** (Settings → Secrets and variables → Actions):
    - `FACTORY_API_KEY`: from app.factory.ai → Settings → API keys.
    - `DROID_PR_TOKEN`: a fine-grained PAT for this repo with *Contents*, *Pull requests* and *Issues*: read/write. It is needed so that Droid-opened PRs and the automatic `@droid fix` comments trigger the other workflows; events created with `GITHUB_TOKEN` do not.
-3. **Merge this branch to main.** `issue_comment`, `pull_request_target` and `workflow_run` workflows only run from the default branch. This PR touches `.github/`, so a human merges it.
+3. **Merge this branch to main.** `issue_comment` and `workflow_run` workflows only run from the default branch. This PR touches `.github/`, so a human merges it.
 4. **Repo settings, labels, branch protection:** `bash scripts/setup-github.sh`. This **replaces** the current classic protection on `main`: it drops the 1-approval requirement and the bypass list, and adds `Droid Review` as a required check with code-owner review. Run it after step 3. If you run it earlier, the `Droid Review` check that is now required blocks the PR from step 3 until that review has run.
 5. **Ruleset check.** The existing ruleset `base` also applies to `main`. Its pull-request rule has `require_extra_approval_for_unattributed_changes: true`. If Droid- or bot-pushed commits make GitHub ask for an approval, note it in the write-up and decide whether to turn that rule off for the sandbox.
 6. **Optional:** set the repository variable `AUTOMERGE_ENABLED=true` (any value other than `false` keeps auto-merge enabled).

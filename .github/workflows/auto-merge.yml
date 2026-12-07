@@ -5,14 +5,17 @@ name: Auto-merge
 # Factory/Droid never merges: GitHub merges once every required check passes
 # (Build and Unit Tests, Droid Review) and all conversations are resolved.
 #
-# pull_request_target runs this file and the policy from the BASE branch with a write token,
-# so a PR cannot edit its own eligibility rules. PR code is never checked out or run here.
-# It runs from the default branch, so it works once merged to main.
+# Trigger: plain pull_request. GitHub blocks pull_request_target in public repos by default
+# (since Dec 2, 2026; https://gh.io/securely-using-pull_request_target), and this job needs no secrets.
+# Same-repo PRs get the write token requested below; fork PRs get a read-only one, so they are skipped.
+# The eligibility script and protected-path list are still checked out from the BASE commit, and
+# PR code is never run. A PR could edit this workflow file itself, but that touches .github/,
+# which CODEOWNERS + branch protection send to a human, so it cannot merge on its own.
 #
 # Kill switch: set the repository variable AUTOMERGE_ENABLED to "false".
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review, converted_to_draft]
 
@@ -23,6 +26,8 @@ concurrency:
 jobs:
   auto-merge:
     name: Auto-merge eligibility
+    # Fork PRs only get a read-only token here and are never eligible anyway.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
