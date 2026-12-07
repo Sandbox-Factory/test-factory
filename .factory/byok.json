@@ -1,0 +1,22 @@
+{
+  "customModels": [
+    {
+      "id": "custom:openrouter-sonnet",
+      "displayName": "Claude Sonnet 5.5 via OpenRouter",
+      "model": "anthropic/claude-sonnet-5.5",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "apiKey": "${OPENROUTER_API_KEY}",
+      "provider": "generic-chat-completion-api",
+      "maxOutputTokens": 16384
+    },
+    {
+      "id": "custom:openrouter-haiku",
+      "displayName": "Claude Haiku 5.5 via OpenRouter",
+      "model": "anthropic/claude-haiku-5.5",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "apiKey": "${OPENROUTER_API_KEY}",
+      "provider": "generic-chat-completion-api",
+      "maxOutputTokens": 16384
+    }
+  ]
+}

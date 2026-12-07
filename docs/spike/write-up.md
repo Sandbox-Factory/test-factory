@@ -21,7 +21,7 @@
 - **(docs)** `Droid Review` is *success* when clean, *neutral* for non-blocking findings **or review errors**, and *failure* only at a configured threshold. GitHub counts *neutral* as passing, so **a review that errors out does not block merge**. Mitigation: _TBD (e.g. a check that the review actually ran, or a manual review for anything the review errored on)_.
 - Our threshold: fail on P0/P1 and on high/critical security findings (`.factory/review.yaml`, read from the base branch).
 - Observed: _TBD: false positives / false negatives on the T5 bug, review time, number of comments_
-- False positive (PR #6, review of `0af9493`): the P1 finding "The health endpoint's HTTP contract lacks xUnit coverage" stayed open, although that commit added `HealthEndpointTests.cs` with `WebApplicationFactory` tests that request `/health` and assert 200/503. P1 findings fail the `Droid Review` check, so a stale finding like this blocks auto-merge until a person resolves the thread. Possible cause: the incremental review (`review_incremental: true`) re-checked the existing finding against the old evidence instead of the new test file. _TBD: does it recur with `review_incremental: false`?_
+- False positive (PR #6, review of `0af9493`): the P1 finding "The health endpoint's HTTP contract lacks xUnit coverage" stayed open, although that commit added `HealthEndpointTests.cs` with `WebApplicationFactory` tests that request `/health` and assert 200/503. P1 findings fail the `Droid Review` check, so a stale finding like this blocks auto-merge until a person resolves the thread. Possible cause: the incremental review (`review_incremental: true`) re-checked the existing finding against the old evidence instead of the new test file. Incremental review is now turned off (`review_incremental: false` in `.factory/review.yaml`). _TBD: does the false positive recur, and how much do full re-reviews add to review time and credits?_
 - Seen on PR #6: Droid also raised P1 "requires human review" findings for protected paths, because of our own early review guideline. Droid can't fix those, and they kept the check failing. The guideline was changed so CODEOWNERS handles human review instead.
 
 ### Babysitting (fixing CI and review comments)
@@ -43,7 +43,7 @@
 |---|---|
 | Opt-in `automerge` label, no `do-not-merge` | `auto-merge.yml` |
 | Same-repo branch, not draft | `auto-merge.yml` |
-| ≤ 15 files, ≤ 300 lines | `auto-merge.yml` |
+| ≤ 30 files, ≤ 1200 lines (repo variables `AUTOMERGE_MAX_FILES` / `AUTOMERGE_MAX_LINES`) | `auto-merge.yml` |
 | Protected paths never auto-merge: `.github/`, `.factory/`, build/deps, `appsettings*`, auth, migrations, infra, PHI | `auto-merge.yml` + CODEOWNERS (human approval) + CI Steward `protected_paths` |
 | Required checks: build/tests, Droid Review; conversations resolved | Branch protection |
 | Policy can't be changed by the PR it applies to | eligibility script and paths checked out from the base commit; base-branch `review.yaml`/`droid-ci.yml`; edits to `.github/` need a code owner |
@@ -78,6 +78,25 @@ Proposed for production: _TBD (e.g. team CODEOWNERS, merge queue for parallel PR
 | _TBD_ | | | | | | | | |
 
 Notes: implementation credits come from the PR body (*Droid usage*). The review, fix and steward actions don't print usage, so read them from the Factory dashboard.
+
+### Bring your own key (BYOK)
+
+Droid can run on your own provider account: `customModels` in a settings file passed with `droid exec --settings`, the key from an environment variable, and the model chosen with `-m custom:<id>`. Here this is `.factory/byok.json` plus the `DROID_MODEL` variable and `OPENROUTER_API_KEY` secret in `droid-issue.yml`.
+
+Measured on Dec 7, 2026 (local `droid exec`, one-line prompt "Reply with the single word: pong"):
+
+| | Factory default model | Claude Haiku 5.5 via OpenRouter (BYOK) |
+|---|---|---|
+| `factory_credits` | 45,308 | **0** |
+| Input tokens | 4 (+15,331 written to cache) | 15,287 (no caching) |
+| Output tokens | 4 | 67 (+63 thinking) |
+| Provider cost | in credits | about $0.0016 at OpenRouter list price |
+
+- BYOK runs use no Factory credits; the provider bills the tokens. The docs don't say whether Factory charges a seat or platform fee for BYOK, and a Factory key is still needed: the run still checks in with Factory and reports token counts to its billing API.
+- Every run starts with about 15k tokens of Droid's own instructions. Through the OpenAI-compatible provider type (`generic-chat-completion-api`), nothing was cached. On a multi-turn ticket that context is resent every turn, so compare a real ticket on both models before drawing cost conclusions. _TBD_
+- A missing key fails fast: "Custom model credentials reference an environment variable that is not set", with 0 credits used and no silent fallback to a Factory model.
+- Only `droid exec` (the issue workflow and the parallel script) uses BYOK. Review, `@droid` commands and CI Steward run through `droid-action`, which documents no BYOK support.
+- Factory says only the official Anthropic and OpenAI APIs are fully tested. Models through OpenRouter and other providers may behave differently.
 
 ## 4. Evidence
 

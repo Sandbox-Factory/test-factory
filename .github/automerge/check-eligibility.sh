@@ -10,6 +10,7 @@
 #   - PR is from a branch in this repository (not a fork) and is not a draft
 #   - it has the opt-in label "automerge" and not the label "do-not-merge"
 #   - at most AUTOMERGE_MAX_FILES files and AUTOMERGE_MAX_LINES changed lines
+#     (defaults 30 / 1200; auto-merge.yml takes them from the repository variables of the same name)
 #   - no changed path matches .github/automerge/protected-paths.txt
 # Being eligible only arms auto-merge: GitHub still waits for the required checks
 # (build/tests, Droid Review) and resolved conversations before merging.
@@ -17,8 +18,8 @@ set -euo pipefail
 
 pr="${1:?usage: check-eligibility.sh <pr-number>}"
 repo="${GITHUB_REPOSITORY:?set GITHUB_REPOSITORY=owner/repo}"
-max_files="${AUTOMERGE_MAX_FILES:-15}"
-max_lines="${AUTOMERGE_MAX_LINES:-300}"
+max_files="${AUTOMERGE_MAX_FILES:-30}"
+max_lines="${AUTOMERGE_MAX_LINES:-1200}"
 opt_in_label="${AUTOMERGE_LABEL:-automerge}"
 block_label="${AUTOMERGE_BLOCK_LABEL:-do-not-merge}"
 policy="$(cd "$(dirname "$0")" && pwd)/protected-paths.txt"
