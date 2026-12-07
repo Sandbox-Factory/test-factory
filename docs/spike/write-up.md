@@ -21,11 +21,19 @@
 - **(docs)** `Droid Review` is *success* when clean, *neutral* for non-blocking findings **or review errors**, and *failure* only at a configured threshold. GitHub counts *neutral* as passing, so **a review that errors out does not block merge**. Mitigation: _TBD (e.g. a check that the review actually ran, or a manual review for anything the review errored on)_.
 - Our threshold: fail on P0/P1 and on high/critical security findings (`.factory/review.yaml`, read from the base branch).
 - Observed: _TBD: false positives / false negatives on the T5 bug, review time, number of comments_
+- False positive (PR #6, review of `0af9493`): the P1 finding "The health endpoint's HTTP contract lacks xUnit coverage" stayed open, although that commit added `HealthEndpointTests.cs` with `WebApplicationFactory` tests that request `/health` and assert 200/503. P1 findings fail the `Droid Review` check, so a stale finding like this blocks auto-merge until a person resolves the thread. Possible cause: the incremental review (`review_incremental: true`) re-checked the existing finding against the old evidence instead of the new test file. _TBD: does it recur with `review_incremental: false`?_
+- Seen on PR #6: Droid also raised P1 "requires human review" findings for protected paths, because of our own early review guideline. Droid can't fix those, and they kept the check failing. The guideline was changed so CODEOWNERS handles human review instead.
 
 ### Babysitting (fixing CI and review comments)
 
 - **(docs)** There is no product called "PR Babysitter" in the current docs. The closest features are **CI Steward** (`ci_steward` mode of `droid-action`: retries flaky jobs, diagnoses failures, optionally commits a fix, with budgets and protected paths) and the **`@droid fix`** command for review findings.
 - In this sandbox: CI Steward runs on failed `PR Build and Unit Tests`, and a "Request Droid fix" job posts `@droid fix` when `Droid Review` fails (max 2 per PR).
+- Observed limits of `@droid fix` (droid-action, Dec 2026):
+  - It refuses to publish with the Factory app token ("contents: write access is required"), even though the app has contents write. Workaround: use a personal token (PAT) for fix commands only, set in `droid.yml`.
+  - It refuses to edit any file containing text that looks like a credential, such as `password=...`: "Fix source requires credential redaction; refusing a destructive replacement". This is by design; Droid only sees redacted content. So findings about secrets or connection strings always need a human (or a local Droid session) to fix.
+  - `@droid fix` only sees and edits the files named in the selected findings (the finding's path plus its `also_at` locations). It cannot create files or touch other files, and it does not run tests ("⚠️ Tests were not run"). A finding whose remedy is "add tests" can therefore never be fixed by it. Example: PR #6, finding `f-health-http-contract-untested` on `Program.cs:27`, where the reply was "proposals may only edit existing selected finding files … left open for a manual test addition".
+  - Side effect of the PAT workaround: Droid's replies to fix commands are posted as the PAT owner, not `factory-droid[bot]`.
+  - Corollary: a top-level `@droid fix` fails as a whole if any one of its files is blocked (credential check). Replying `@droid fix` inside a single finding's thread limits it to that finding.
 - Lead to check: the Droid CLI (1.27.0) has `SetPrAutofix` / `SetWorkstreamPrAutofix` ("Set PR Auto-fix") and automation tools (`CreateAutomation`, `RunAutomation`). These look like Factory's own hosted PR babysitting, outside GitHub Actions. Try them from the CLI or the Factory app and compare with CI Steward. _TBD_
 - Observed: _TBD: did it get the PR green? how many rounds? any bad fixes (weakened tests)?_
 
