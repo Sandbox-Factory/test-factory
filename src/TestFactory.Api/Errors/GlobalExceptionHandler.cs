@@ -1,6 +1,9 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace TestFactory.Api.Errors;
@@ -33,12 +36,41 @@ public sealed class GlobalExceptionHandler(
 
         httpContext.Response.StatusCode = problem.Status ?? StatusCodes.Status500InternalServerError;
 
-        return await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
+        await WriteProblemAsync(problemDetailsService, httpContext, problem, exception);
+        return true;
+    }
+
+    /// <summary>
+    /// Writes <paramref name="problem"/> through the ProblemDetails service, or directly as
+    /// <c>application/problem+json</c> when no registered writer accepts the request (for example
+    /// <c>Accept: text/html</c>), so every error keeps its fields and <c>traceId</c>.
+    /// </summary>
+    public static async Task WriteProblemAsync(
+        IProblemDetailsService problemDetailsService,
+        HttpContext httpContext,
+        ProblemDetails problem,
+        Exception? exception = null)
+    {
+        if (await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
+            {
+                HttpContext = httpContext,
+                ProblemDetails = problem,
+                Exception = exception,
+            }))
         {
-            HttpContext = httpContext,
-            ProblemDetails = problem,
-            Exception = exception,
-        });
+            return;
+        }
+
+        problem.Status ??= httpContext.Response.StatusCode;
+        problem.Title ??= ReasonPhrases.GetReasonPhrase(problem.Status.Value);
+        problem.Extensions.TryAdd("traceId", GetTraceId(httpContext));
+
+        var serializerOptions = httpContext.RequestServices?
+                .GetService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>()?.Value.SerializerOptions
+            ?? new JsonSerializerOptions(JsonSerializerDefaults.Web);
+
+        await httpContext.Response.WriteAsJsonAsync(problem, problem.GetType(), serializerOptions,
+            "application/problem+json", httpContext.RequestAborted);
     }
 
     /// <summary>Maps an exception to the ProblemDetails returned to the client.</summary>

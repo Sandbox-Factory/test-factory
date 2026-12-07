@@ -15,10 +15,11 @@ public sealed class MaxDecimalPlacesAttribute : ValidationAttribute
 
     public int Places { get; }
 
+    // A decimal never has more than 28 fractional digits, and decimal.Round rejects larger limits.
     public override bool IsValid(object? value) => value switch
     {
         null => true,
-        decimal d => decimal.Round(d, Places) == d,
+        decimal d => Places >= 28 || decimal.Round(d, Places) == d,
         _ => false,
     };
 

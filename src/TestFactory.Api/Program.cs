@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using TestFactory.Api.Errors;
 using TestFactory.Api.Services;
 
@@ -16,7 +17,10 @@ builder.Services.AddOpenApi();
 var app = builder.Build();
 
 app.UseExceptionHandler();
-app.UseStatusCodePages();
+app.UseStatusCodePages(context => GlobalExceptionHandler.WriteProblemAsync(
+    context.HttpContext.RequestServices.GetRequiredService<IProblemDetailsService>(),
+    context.HttpContext,
+    new ProblemDetails { Status = context.HttpContext.Response.StatusCode }));
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

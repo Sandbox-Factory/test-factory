@@ -50,19 +50,19 @@ public readonly record struct YearMonth : IParsable<YearMonth>, IComparable<Year
         return false;
     }
 
-    public static bool TryParse([NotNullWhen(true)] string? s, out YearMonth result) =>
-        TryParse(s, CultureInfo.InvariantCulture, out result);
-
     public int CompareTo(YearMonth other) => (Year, Month).CompareTo((other.Year, other.Month));
 
-    public override string ToString() => FormattableString.Invariant($"{Year:D4}-{Month:D2}");
+    // default(YearMonth) has month 0, which no date can represent, so it keeps its numeric form.
+    public override string ToString() => this == default
+        ? "0000-00"
+        : FirstDay.ToString(Format, CultureInfo.InvariantCulture);
 }
 
 public sealed class YearMonthJsonConverter : JsonConverter<YearMonth>
 {
     public override YearMonth Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        if (reader.TokenType == JsonTokenType.String && YearMonth.TryParse(reader.GetString(), out var result))
+        if (reader.TokenType == JsonTokenType.String && YearMonth.TryParse(reader.GetString(), null, out var result))
         {
             return result;
         }
