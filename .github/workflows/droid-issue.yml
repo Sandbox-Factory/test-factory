@@ -8,7 +8,13 @@ name: Droid Issue Task
 # Comment-triggered workflows run from the default branch, so this works once merged to main.
 #
 # Factory-AI/droid-action has no issue -> PR mode yet (its "@droid" commands are PR-only),
-# so this uses its base action (Droid Exec) and does the git/PR steps here.
+# so this runs Droid Exec directly and does the git/PR steps here. The parent Droid delegates
+# to the custom droids in .factory/droids/ (implementer, test-writer, reviewer) per AGENTS.md.
+# Usage (Factory credits, tokens, turns) from droid exec's JSON output goes into the PR body.
+#
+# Auto-merge opt-in: if the issue has the "automerge" label, the PR gets it too, and
+# auto-merge.yml arms GitHub auto-merge when the PR passes the guardrails.
+# Parallel runs: each issue runs in its own job and branch (concurrency is per issue).
 #
 # Secrets:
 #   FACTORY_API_KEY  required
@@ -77,6 +83,10 @@ jobs:
           {
             echo "You are implementing GitHub issue #$ISSUE_NUMBER in this repository (a .NET 10 solution: TestFactory.slnx)."
             echo
+            echo "Work as the orchestrator described in AGENTS.md ('Working a ticket with subagents'):"
+            echo "use the Task tool to delegate to the project droids 'implementer', 'test-writer' and 'reviewer'"
+            echo "(defined in .factory/droids/), then verify the result yourself."
+            echo
             echo "Rules:"
             echo "- Implement exactly what the issue asks; keep the change focused."
             echo "- Follow the existing project structure and conventions. Add or update unit tests for new behaviour."
@@ -84,7 +94,8 @@ jobs:
             echo "- Do not run git commit, git push or change branches; the workflow commits your changes."
             echo "- Do not modify anything under .github/. Never commit real secrets; use placeholders."
             echo "- You cannot open links to private tools (e.g. Notion); rely on the text below."
-            echo "- When done, write a short Markdown summary of what you changed and how you verified it to: $RUNNER_TEMP/droid-summary.md"
+            echo "- When done, write a short Markdown summary to: $RUNNER_TEMP/droid-summary.md"
+            echo "  It must list what changed, how you verified it, and which subagents you invoked (name and task)."
             echo
             echo "## Issue title"
             printf '%s\n' "$ISSUE_TITLE"
@@ -98,11 +109,35 @@ jobs:
             fi
           } > "$prompt"
 
+      - name: Install Droid CLI
+        run: |
+          curl --retry 5 --retry-delay 2 --retry-all-errors -fsSL https://app.factory.ai/cli | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # --auto medium: edits, builds and tests (Droid has no git credentials, so it cannot push).
       - name: Run Droid
-        uses: Factory-AI/droid-action/base-action@main
-        with:
-          factory_api_key: ${{ secrets.FACTORY_API_KEY }}
-          prompt_file: ${{ runner.temp }}/droid-prompt.md
+        env:
+          FACTORY_API_KEY: ${{ secrets.FACTORY_API_KEY }}
+        run: |
+          git rev-parse HEAD > "$RUNNER_TEMP/base-sha"
+          result="$RUNNER_TEMP/droid-result.json"
+          usage="$RUNNER_TEMP/droid-usage.md"
+          set +e
+          droid exec --auto medium --cwd "$GITHUB_WORKSPACE" -f "$RUNNER_TEMP/droid-prompt.md" -o json > "$result"
+          code=$?
+          set -e
+          # Usage for the PR body and the job summary (cost per PR).
+          jq -r '"| Factory credits | Input tokens | Output tokens | Cache read tokens | Turns | Duration |",
+                 "|---|---|---|---|---|---|",
+                 "| \(.usage.factory_credits // "n/a") | \(.usage.input_tokens // "n/a") | \(.usage.output_tokens // "n/a") | \(.usage.cache_read_input_tokens // "n/a") | \(.num_turns // "n/a") | \((.duration_ms // 0) / 1000 | floor)s |"' \
+            "$result" > "$usage" 2>/dev/null \
+            || echo "Usage not available (droid exec output was not JSON)." > "$usage"
+          { echo "### Droid usage"; cat "$usage"; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" -ne 0 ] || [ "$(jq -r '.is_error // false' "$result" 2>/dev/null)" = "true" ]; then
+            echo "::error::droid exec failed (exit $code)"
+            jq -r '.result // empty' "$result" 2>/dev/null | tail -n 40 || true
+            exit 1
+          fi
 
       - name: Commit and push
         id: push
@@ -110,9 +145,11 @@ jobs:
           GH_TOKEN: ${{ secrets.DROID_PR_TOKEN || github.token }}
           ISSUE_TITLE: ${{ github.event.issue.title }}
         run: |
-          # Workflow files are out of scope (and GITHUB_TOKEN cannot push them).
-          git restore --source=HEAD --staged --worktree -- .github
-          git clean -fdq -- .github
+          # Fold any commits Droid made back into the working tree; this step makes the only commit.
+          git reset --soft "$(cat "$RUNNER_TEMP/base-sha")"
+          # Workflows and agent config are out of scope (and GITHUB_TOKEN cannot push workflows).
+          git restore --source=HEAD --staged --worktree -- .github .factory AGENTS.md
+          git clean -fdq -- .github .factory
           git add -A
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -131,6 +168,7 @@ jobs:
           GH_TOKEN: ${{ secrets.DROID_PR_TOKEN || github.token }}
           ISSUE_TITLE: ${{ github.event.issue.title }}
           BASE: ${{ github.event.repository.default_branch }}
+          AUTOMERGE: ${{ contains(github.event.issue.labels.*.name, 'automerge') }}
         run: |
           body="$RUNNER_TEMP/pr-body.md"
           {
@@ -142,11 +180,16 @@ jobs:
               echo "Droid did not write a summary; see the run log: $RUN_URL"
             fi
             echo
+            echo "### Droid usage"
+            cat "$RUNNER_TEMP/droid-usage.md"
+            echo
             echo "---"
             echo "Generated by Droid from issue #$ISSUE_NUMBER ([run]($RUN_URL))."
           } > "$body"
+          labels=()
+          if [ "$AUTOMERGE" = "true" ]; then labels=(--label automerge); fi
           pr_url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" \
-            --title "$ISSUE_TITLE" --body-file "$body")
+            --title "$ISSUE_TITLE" --body-file "$body" "${labels[@]}")
           gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "Droid opened $pr_url"
 
       - name: Report no changes

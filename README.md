@@ -22,3 +22,7 @@ In Development, the OpenAPI document is served at `/openapi/v1.json`.
 ```sh
 dotnet test
 ```
+
+## Factory spike sandbox
+
+This repo is also the sandbox for evaluating Factory Droids: issue → PR, automatic review, CI babysitting, guardrailed auto-merge, parallel runs and custom subagents. See [docs/spike/README.md](docs/spike/README.md) for setup and the QA test plan, and [docs/spike/write-up.md](docs/spike/write-up.md) for results.

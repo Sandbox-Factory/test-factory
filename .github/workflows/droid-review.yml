@@ -14,7 +14,9 @@ concurrency:
 
 jobs:
   review:
-    name: Droid Review
+    # Not "Droid Review": the action publishes its own "Droid Review" check run (the one to
+    # require in branch protection), and a job with the same name shows up as a duplicate.
+    name: Run Droid review
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -29,8 +31,53 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # Gating (fail_on_severity, security blocking) lives in .factory/review.yaml on the base
+      # branch, so a PR cannot weaken its own review by editing this file.
       - name: Run Droid review
         uses: Factory-AI/droid-action@main
         with:
           factory_api_key: ${{ secrets.FACTORY_API_KEY }}
           automatic_review: 'true'
+
+  # "PR babysitter" for review findings: if the Droid Review check FAILED (P0/P1 findings),
+  # ask Droid to fix them by posting "@droid fix" (handled by droid.yml), at most
+  # MAX_FIX_REQUESTS times per PR. The comment must be posted with DROID_PR_TOKEN (a PAT):
+  # comments made with GITHUB_TOKEN do not trigger workflows. Skipped when that secret is missing.
+  request-fix:
+    name: Request Droid fix
+    needs: review
+    if: >-
+      always() && needs.review.result != 'skipped' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: read
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PAT: ${{ secrets.DROID_PR_TOKEN }}
+      PR: ${{ github.event.pull_request.number }}
+      SHA: ${{ github.event.pull_request.head.sha }}
+      MAX_FIX_REQUESTS: 2
+    steps:
+      - name: Request fix when Droid Review failed
+        run: |
+          conclusion=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=Droid%20Review" \
+            --jq '[.check_runs[] | select(.status == "completed")] | sort_by(.completed_at) | last | .conclusion // "none"')
+          echo "Droid Review conclusion for ${SHA:0:7}: $conclusion"
+          [ "$conclusion" = "failure" ] || exit 0
+          if [ -z "$PAT" ]; then
+            echo "::warning::Droid Review failed but DROID_PR_TOKEN is not set; comment '@droid fix' manually."
+            exit 0
+          fi
+          marker='<!-- droid-fix-request -->'
+          sent=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq "[.[] | select(.body | contains(\"$marker\"))] | length" | awk '{s+=$1} END {print s+0}')
+          if [ "$sent" -ge "$MAX_FIX_REQUESTS" ]; then
+            echo "::warning::Already requested $sent automatic fixes; a human needs to take over."
+            exit 0
+          fi
+          GH_TOKEN="$PAT" gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "@droid fix
+
+          Automatic request $((sent + 1))/$MAX_FIX_REQUESTS: Droid Review failed on ${SHA:0:7}. $marker"

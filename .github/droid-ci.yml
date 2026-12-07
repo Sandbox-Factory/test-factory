@@ -1,0 +1,30 @@
+# CI Steward configuration. Always read from the default branch, never from the PR.
+# Schema: https://github.com/Factory-AI/droid-action/blob/main/src/steward/config.ts
+
+instructions: >-
+  .NET 10 solution TestFactory.slnx. Reproduce with `dotnet build` and `dotnet test`.
+  Fix the root cause in src/ or tests/; never delete or skip a test to make CI pass.
+
+retry:
+  mode: smart
+  max_per_job: 1
+
+fix:
+  enabled: true
+  max_attempts: 2
+  scope: [build, tests]
+  commit_prefix: "fix(ci): "
+  # Enforced after the run: changes here are reverted and the job fails.
+  protected_paths:
+    - ".github/**"
+    - ".factory/**"
+    - "AGENTS.md"
+    - "**/*.csproj"
+    - "**/appsettings*.json"
+    - "**/Migrations/**"
+
+skip:
+  draft_prs: true
+  labels: [no-droid-ci, do-not-merge]
+
+max_runs_per_pr: 6
