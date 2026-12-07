@@ -36,6 +36,26 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # Model: repository variable DROID_BYOK_MODEL when BYOK is configured, else DROID_MODEL, else
+      # the review_depth preset (see .github/scripts/droid-model.sh). The script and byok.json are read
+      # from the PR's base commit, not from the PR checkout.
+      - name: Select model
+        id: model
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_MODEL: ${{ vars.DROID_MODEL }}
+          BYOK_MODEL: ${{ vars.DROID_BYOK_MODEL }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          BYOK_REF: ${{ github.event.pull_request.base.sha }}
+        run: |
+          script="$RUNNER_TEMP/droid-model.sh"
+          if gh api "repos/$GITHUB_REPOSITORY/contents/.github/scripts/droid-model.sh?ref=$BYOK_REF" \
+              -H "Accept: application/vnd.github.raw" > "$script" 2> /dev/null; then
+            bash "$script"
+          else
+            echo "::warning::.github/scripts/droid-model.sh not found at $BYOK_REF; using the action's default model."
+          fi
+
       # Review settings (fail_on_severity, security blocking, ...) live in .factory/review.yaml on
       # the base branch, so a PR cannot weaken its own review by editing this file.
       - name: Run Droid review
@@ -43,6 +63,8 @@ jobs:
         with:
           factory_api_key: ${{ secrets.FACTORY_API_KEY }}
           automatic_review: 'true'
+          settings: ${{ steps.model.outputs.settings }}
+          review_model: ${{ steps.model.outputs.model }}
 
   # Auto-resolve workaround: on a new commit the review replies "✅ Fixed in <sha>." to findings
   # that are fixed and then tries to resolve those threads, but its Factory app token (contents:

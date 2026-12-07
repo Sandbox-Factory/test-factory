@@ -43,6 +43,26 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # Model: repository variable DROID_BYOK_MODEL when BYOK is configured, else DROID_MODEL, else the
+      # action's default (see .github/scripts/droid-model.sh). The script and byok.json are read from
+      # the default branch, not from the PR checkout.
+      - name: Select model
+        id: model
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_MODEL: ${{ vars.DROID_MODEL }}
+          BYOK_MODEL: ${{ vars.DROID_BYOK_MODEL }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          BYOK_REF: ${{ github.event.repository.default_branch }}
+        run: |
+          script="$RUNNER_TEMP/droid-model.sh"
+          if gh api "repos/$GITHUB_REPOSITORY/contents/.github/scripts/droid-model.sh?ref=$BYOK_REF" \
+              -H "Accept: application/vnd.github.raw" > "$script" 2> /dev/null; then
+            bash "$script"
+          else
+            echo "::warning::.github/scripts/droid-model.sh not found at $BYOK_REF; using the action's default model."
+          fi
+
       # No github_token on purpose: the Droid App token makes the fix commit start a new CI run.
       - name: Run CI Steward
         uses: Factory-AI/droid-action@main
@@ -51,3 +71,5 @@ jobs:
           ci_steward: 'true'
           auto_fix: 'true'
           retry_mode: smart
+          settings: ${{ steps.model.outputs.settings }}
+          steward_model: ${{ steps.model.outputs.model }}
