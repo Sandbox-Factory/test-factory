@@ -10,7 +10,7 @@ issue (+ "@droid", optional "automerge" label)
         └─ opens PR (label "automerge" copied from the issue), usage/credits in the PR body
               ├─ pr-build-test.yml      check "Build and Unit Tests"   (required)
               │     └─ on failure: droid-ci-steward.yml  → Droid retries / commits a fix
-              ├─ droid-review.yml       check "Droid Review"           (required; fails on P0/P1)
+              ├─ droid-review.yml       check "Droid Review"           (required; passes once the review finished)
               │     └─ on failure: "Request Droid fix" job → "@droid fix" → droid.yml (max 2 per PR)
               └─ auto-merge.yml         guardrails → arms GitHub native auto-merge (squash)
                     └─ GitHub merges when all required checks pass and all conversations are resolved
@@ -26,7 +26,7 @@ issue (+ "@droid", optional "automerge" label)
 | [.github/workflows/droid-ci-steward.yml](../../.github/workflows/droid-ci-steward.yml) + [.github/droid-ci.yml](../../.github/droid-ci.yml) | CI babysitter: retries flaky jobs and commits fixes for failing build/tests. |
 | [.github/workflows/auto-merge.yml](../../.github/workflows/auto-merge.yml) + [.github/automerge/](../../.github/automerge/) | Auto-merge eligibility (label, size, protected paths) and arming/disarming. |
 | [.github/CODEOWNERS](../../.github/CODEOWNERS) | Paths that always need a human approval. |
-| [.factory/review.yaml](../../.factory/review.yaml), [.factory/skills/review-guidelines/SKILL.md](../../.factory/skills/review-guidelines/SKILL.md) | Review gating (fail on P1+, block high/critical security) and repo-specific review rules. |
+| [.factory/review.yaml](../../.factory/review.yaml), [.factory/skills/review-guidelines/SKILL.md](../../.factory/skills/review-guidelines/SKILL.md) | Review settings (findings never fail the check; unresolved threads block merge) and repo-specific review rules. |
 | [.factory/droids/](../../.factory/droids/), [AGENTS.md](../../AGENTS.md) | Custom droids `implementer`, `test-writer`, `reviewer`, and the orchestration instructions. |
 | [scripts/droid-parallel.sh](../../scripts/droid-parallel.sh) | Several Droids in parallel from the CLI, one git worktree each, with cost and overlap report. |
 | [scripts/setup-github.sh](../../scripts/setup-github.sh) | Repo settings, labels and branch protection. |
@@ -109,7 +109,7 @@ Use the [Droid task](../../.github/ISSUE_TEMPLATE/droid-task.yml) issue form. It
    gh pr create --fill --label automerge
    ```
    (`Next(Count + 1)` can return `Count`, an out-of-range index, so it intermittently throws.)
-2. Expected: CI may pass, but `Droid Review` reports a P0/P1 finding inline and the check **fails**, so the PR is not merged. The **Request Droid fix** job posts `@droid fix`, and Droid pushes a fix commit. The cycle repeats until review passes or 2 automatic requests have been made. Record whether it ended up merged and how many review/fix rounds that took.
+2. Expected: CI may pass, but `Droid Review` reports a finding as an inline thread. The check still passes, but the unresolved thread blocks the merge (conversation resolution). The **Request Droid fix** job posts `@droid fix`, Droid pushes a fix commit, the next review marks the thread "✅ Fixed in", and **Resolve fixed Droid threads** resolves it. The cycle repeats until no Droid threads are open or 2 automatic requests have been made. Record whether it ended up merged and how many review/fix rounds that took.
 3. Protected path variant: a PR that adds a file `src/TestFactory.Api/Services/AuthService.cs`, labeled `automerge`. Expected: the Auto-merge comment says "not eligible ... touches protected paths", auto-merge is not armed, and GitHub asks for a code-owner review.
 
 ### T6. Two or more Droids in parallel (AC 5)
