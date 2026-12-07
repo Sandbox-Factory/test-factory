@@ -69,7 +69,8 @@ Proposed for production: _TBD (e.g. team CODEOWNERS, merge queue for parallel PR
 
 - Defined in `.factory/droids/`: `implementer` (src only), `test-writer` (tests only), `reviewer` (read-only). The parent is told in `AGENTS.md` to delegate with the `Task` tool.
 - **(docs)** Subagents can't spawn subagents, run non-interactively, and with `tools: read-only` never run above low autonomy.
-- Observed: _TBD: were all three invoked? did the parent follow the order? quality vs. a single Droid? extra cost?_
+- **Subagents need `--auto high` in `droid exec`.** The first CI run at `--auto medium` invoked none; the Droid reported "The Task tool … was not available in this run" and did everything itself (59 turns, 349 s, 464,636 credits). `droid exec --list-tools` (CLI 1.27.0) shows `Task` blocked at low and medium and allowed only at high, and `--add-tools Task` does not change that. `droid-issue.yml` now uses `--auto high`. The extra risk is contained because that job has no git or GitHub credentials. For local runs, `--auto high` also allows force pushes with your own credentials.
+- Observed: _TBD: with `--auto high`, were all three invoked? did the parent follow the order? quality vs. a single Droid? extra cost?_
 
 ## 3. Cost per PR
 

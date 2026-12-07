@@ -114,7 +114,11 @@ jobs:
           curl --retry 5 --retry-delay 2 --retry-all-errors -fsSL https://app.factory.ai/cli | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      # --auto medium: edits, builds and tests (Droid has no git credentials, so it cannot push).
+      # --auto high: in droid exec the Task tool (delegation to the subagents in .factory/droids/) is
+      # only allowed at high autonomy; at medium it is blocked even with --add-tools Task. High also
+      # permits riskier shell commands (force push, deploys), which this job contains: the checkout has
+      # no git credentials and no GitHub token is in this step's environment, so Droid cannot push or
+      # call the GitHub API. The runner is discarded after the job.
       - name: Run Droid
         env:
           FACTORY_API_KEY: ${{ secrets.FACTORY_API_KEY }}
@@ -123,7 +127,8 @@ jobs:
           result="$RUNNER_TEMP/droid-result.json"
           usage="$RUNNER_TEMP/droid-usage.md"
           set +e
-          droid exec --auto medium --cwd "$GITHUB_WORKSPACE" -f "$RUNNER_TEMP/droid-prompt.md" -o json > "$result"
+          droid exec --auto high --cwd "$GITHUB_WORKSPACE" "${model_args[@]}" \
+            -f "$RUNNER_TEMP/droid-prompt.md" -o json > "$result"
           code=$?
           set -e
           # Usage for the PR body and the job summary (cost per PR).
