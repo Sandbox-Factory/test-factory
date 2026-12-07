@@ -7,7 +7,6 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<IWeatherForecastService, WeatherForecastService>();
 builder.Services.AddControllers();
 builder.Services.AddApiErrorHandling();
 builder.Services.AddHealthChecks().AddExpenseDbHealthCheck(builder.Configuration);

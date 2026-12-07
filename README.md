@@ -14,7 +14,6 @@ tests/TestFactory.Api.Tests/      xUnit unit tests
 dotnet run --project src/TestFactory.Api
 ```
 
-`GET /weatherforecast?days=5` returns a forecast for 1–14 days (default 5); other values return `400` with problem details.
 In Development, the OpenAPI document is served at `/openapi/v1.json`.
 
 ## Run locally
