@@ -77,7 +77,7 @@ public class AppDbContextTests
 
         var (_, property) = GetProperty(context, nameof(TestExpense.SpentOn));
 
-        Assert.Equal("date", property.GetColumnType());
+        Assert.Equal("date", property.FindAnnotation(RelationalAnnotationNames.ColumnType)?.Value);
     }
 
     [Theory]
