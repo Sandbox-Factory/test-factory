@@ -49,4 +49,15 @@ public class MaxDecimalPlacesAttributeTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new MaxDecimalPlacesAttribute(-1));
     }
+
+    [Theory]
+    [InlineData(27, false)]
+    [InlineData(28, true)]
+    [InlineData(29, true)]
+    public void IsValid_MaximumDecimalScale_RespectsConfiguredLimit(int places, bool expected)
+    {
+        const decimal value = 0.0000000000000000000000000001m;
+
+        Assert.Equal(expected, new MaxDecimalPlacesAttribute(places).IsValid(value));
+    }
 }

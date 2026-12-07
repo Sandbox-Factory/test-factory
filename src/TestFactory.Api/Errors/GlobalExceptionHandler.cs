@@ -78,16 +78,16 @@ public sealed class GlobalExceptionHandler(
     {
         if (IsConcurrencyConflict(exception))
         {
-            return Problem(StatusCodes.Status409Conflict, "Conflict",
+            return Problem(StatusCodes.Status409Conflict,
                 "The resource was changed by someone else. Reload it and try again.");
         }
 
         switch (exception)
         {
             case NotFoundException:
-                return Problem(StatusCodes.Status404NotFound, "Not Found", exception.Message);
+                return Problem(StatusCodes.Status404NotFound, exception.Message);
             case ConflictException:
-                return Problem(StatusCodes.Status409Conflict, "Conflict", exception.Message);
+                return Problem(StatusCodes.Status409Conflict, exception.Message);
             case RequestValidationException validation:
                 return new ValidationProblemDetails(new Dictionary<string, string[]>
                 {
@@ -96,24 +96,41 @@ public sealed class GlobalExceptionHandler(
                 {
                     Status = StatusCodes.Status400BadRequest,
                 };
+            case BadHttpRequestException badRequest:
+                return MapBadHttpRequest(badRequest);
         }
 
         // Constraint details (table, column, values) are not returned because they reveal the schema.
         return FindPostgresException(exception)?.SqlState switch
         {
-            PostgresErrorCodes.UniqueViolation => Problem(StatusCodes.Status409Conflict, "Conflict",
+            PostgresErrorCodes.UniqueViolation => Problem(StatusCodes.Status409Conflict,
                 "A resource with the same unique value already exists."),
-            PostgresErrorCodes.ForeignKeyViolation => Problem(StatusCodes.Status400BadRequest, "Bad Request",
+            PostgresErrorCodes.ForeignKeyViolation => Problem(StatusCodes.Status400BadRequest,
                 "The request refers to a resource that does not exist or is still in use."),
-            PostgresErrorCodes.CheckViolation => Problem(StatusCodes.Status400BadRequest, "Bad Request",
+            PostgresErrorCodes.CheckViolation => Problem(StatusCodes.Status400BadRequest,
                 "The request contains a value that is not allowed."),
-            _ => Problem(StatusCodes.Status500InternalServerError, "Internal Server Error",
+            _ => Problem(StatusCodes.Status500InternalServerError,
                 "An unexpected error occurred. Quote the traceId when reporting the problem."),
         };
     }
 
-    private static ProblemDetails Problem(int status, string title, string detail) =>
-        new() { Status = status, Title = title, Detail = detail };
+    // The server's message can describe internals (limits, parser state), so only its status is kept.
+    private static ProblemDetails MapBadHttpRequest(BadHttpRequestException exception)
+    {
+        var status = exception.StatusCode is >= 400 and < 500
+            ? exception.StatusCode
+            : StatusCodes.Status400BadRequest;
+
+        return Problem(status, status switch
+        {
+            StatusCodes.Status413PayloadTooLarge => "The request body is too large.",
+            StatusCodes.Status408RequestTimeout => "The request was not received in time.",
+            _ => "The request could not be read.",
+        });
+    }
+
+    private static ProblemDetails Problem(int status, string detail) =>
+        new() { Status = status, Title = ReasonPhrases.GetReasonPhrase(status), Detail = detail };
 
     private static bool IsConcurrencyConflict(Exception exception)
     {
