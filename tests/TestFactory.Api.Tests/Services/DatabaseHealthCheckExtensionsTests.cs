@@ -27,13 +27,12 @@ public class DatabaseHealthCheckExtensionsTests
     [Fact]
     public void AddExpenseDbHealthCheck_ConnectionStringConfigured_RegistersDatabaseCheck()
     {
-        using var provider = BuildProvider("Host=localhost;Database=expense_tracker");
+        using var provider = BuildProvider(TestDatabase.UnreachableConnectionString());
 
         var options = provider.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value;
 
         var registration = Assert.Single(options.Registrations);
         Assert.Equal(DatabaseHealthCheckExtensions.HealthCheckName, registration.Name);
-        Assert.Contains("db", registration.Tags);
     }
 
     [Theory]
@@ -46,14 +45,14 @@ public class DatabaseHealthCheckExtensionsTests
 
         var exception = Assert.Throws<InvalidOperationException>(
             () => builder.AddExpenseDbHealthCheck(BuildConfiguration(connectionString)));
+
         Assert.Contains("ConnectionStrings:ExpenseDb", exception.Message);
     }
 
     [Fact]
     public async Task CheckHealthAsync_DatabaseUnreachable_ReturnsUnhealthy()
     {
-        using var provider = BuildProvider(
-            "Host=127.0.0.1;Port=1;Database=expense_tracker;Username=placeholder;Password=placeholder;Timeout=2");
+        using var provider = BuildProvider(TestDatabase.UnreachableConnectionString());
 
         var report = await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync();
 

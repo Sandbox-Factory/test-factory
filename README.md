@@ -34,13 +34,14 @@ Prerequisites: .NET 10 SDK and Docker (with Compose).
    docker compose ps
    ```
 
-3. Run the API. In Development it reads `ConnectionStrings:ExpenseDb` from `appsettings.Development.json`, which matches the values in `.env.example`. If you change the credentials in `.env`, override the connection string with user secrets:
+3. Store the connection string in user secrets (it is not checked in) and run the API. Use the `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` values from your `.env`; the database name must match `POSTGRES_DB`:
 
    ```sh
-   dotnet user-secrets --project src/TestFactory.Api init
-   dotnet user-secrets --project src/TestFactory.Api set "ConnectionStrings:ExpenseDb" "Host=localhost;Port=5432;Database=expense_tracker;Username=<user>;Password=<password>"
+   dotnet user-secrets --project src/TestFactory.Api set "ConnectionStrings:ExpenseDb" "Host=localhost;Port=5432;Database=<POSTGRES_DB>;Username=<POSTGRES_USER>;Password=<POSTGRES_PASSWORD>"
    dotnet run --project src/TestFactory.Api
    ```
+
+   The values in `.env` only take effect when the `pgdata` volume is created. To change the credentials or database name later, either recreate the volume (`docker compose down -v`, which deletes the data) or change them in PostgreSQL itself (for example `ALTER USER ... PASSWORD ...`), then update the user secret to match.
 
 4. Check the database connection:
 
@@ -51,6 +52,7 @@ Prerequisites: .NET 10 SDK and Docker (with Compose).
    It returns `Healthy` (HTTP 200) when the database is reachable and `Unhealthy` (HTTP 503) when it is not, for example after `docker compose stop`.
 
 In other environments, set the connection string with the `ConnectionStrings__ExpenseDb` environment variable. The API does not start without it.
+
 ## Test
 
 ```sh

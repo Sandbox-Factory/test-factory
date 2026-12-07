@@ -12,10 +12,10 @@ public static class DatabaseHealthCheckExtensions
         {
             throw new InvalidOperationException(
                 $"Connection string 'ConnectionStrings:{ConnectionStringName}' is not configured. " +
-                $"Set it in appsettings.Development.json or user secrets locally, or via the " +
+                $"Set it with user secrets locally (see README), or via the " +
                 $"'ConnectionStrings__{ConnectionStringName}' environment variable.");
         }
 
-        return builder.AddNpgSql(connectionString, name: HealthCheckName, tags: ["db"]);
+        return builder.AddNpgSql(connectionString, name: HealthCheckName);
     }
 }
