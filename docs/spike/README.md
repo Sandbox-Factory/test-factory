@@ -130,8 +130,9 @@ Run each of these and record wall time, credits and conflicts:
 1. The droids are in `.factory/droids/` (`implementer`, `test-writer`, `reviewer`). Confirm locally: start `droid` in the repo and run `/droids`. All three are listed as project droids.
 2. In any Droid run from T1/T3/T6, check the PR body summary. It must list the subagents invoked. For direct evidence, run locally:
    ```sh
-   droid exec --auto medium -o stream-json "Implement issue #<n> as described in AGENTS.md" | grep -i '"Task"'
+   droid exec --auto high -o stream-json "Implement issue #<n> as described in AGENTS.md" | grep -i '"Task"'
    ```
+   Use `--auto high`: in `droid exec`, the `Task` tool is blocked at `low`/`medium`, even with `--add-tools Task`. Check with `droid exec --auto medium --list-tools`.
    Expected: `tool_call` events for the `Task` tool with `subagent_type` `implementer`, `test-writer` and `reviewer`.
 
 ### T8. End-to-end on a real low-risk task (spike scope)
