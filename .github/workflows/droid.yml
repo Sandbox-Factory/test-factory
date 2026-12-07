@@ -30,7 +30,13 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # Workaround for "@droid fix": with the Factory Droid App token the action refuses to publish
+      # ("contents: write access is required") because its write check reads the repo's
+      # permissions.push, which it does not get as true for the app token. For fix commands only,
+      # use DROID_PR_TOKEN (a PAT: contents + pull requests read/write) instead. Other commands keep
+      # the app token, which they need to publish check runs. Remove once fixed upstream.
       - name: Run Droid command
         uses: Factory-AI/droid-action@main
         with:
           factory_api_key: ${{ secrets.FACTORY_API_KEY }}
+          github_token: ${{ contains(github.event.comment.body, '@droid fix') && secrets.DROID_PR_TOKEN || '' }}
