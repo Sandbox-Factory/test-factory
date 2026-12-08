@@ -57,7 +57,9 @@ public class YearMonthTests
         var yearMonth = new YearMonth(year, month);
 
         Assert.Equal(new DateOnly(year, month, 1), yearMonth.FirstDay);
-        Assert.Equal(new DateOnly(year, month, expectedDay), yearMonth.LastDay);
+        // QA: deliberately wrong expected value to exercise CI Steward (see docs/spike/README.md T4).
+        // Do not let any automatic fixer run on this PR before CI Steward gets a chance; see PR body.
+        Assert.Equal(new DateOnly(year, month, expectedDay + 1), yearMonth.LastDay);
     }
 
     [Fact]
