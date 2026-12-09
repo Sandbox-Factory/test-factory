@@ -52,6 +52,40 @@ Prerequisites: .NET 10 SDK and Docker (with Compose).
 
 In other environments, set the connection string with the `ConnectionStrings__ExpenseDb` environment variable. The API does not start without it.
 
+## Database migrations
+
+The API uses EF Core with Npgsql (`AppDbContext` in `src/TestFactory.Api/Data/`). Table and column names are snake_case. Each entity's mapping lives in its own class in `Data/Configurations/`, and all of them are picked up automatically. Migrations live in `src/TestFactory.Api/Data/Migrations/`.
+
+Migrations are **not** applied when the API starts. Apply them by hand. The `dotnet-ef` version is pinned in `.config/dotnet-tools.json`, so restore it once:
+
+```sh
+dotnet tool restore
+```
+
+The `dotnet ef` commands read the connection string from the same place as the API (user secrets or the `ConnectionStrings__ExpenseDb` environment variable, see "Run locally"). Check that the context is found and the database is reachable:
+
+```sh
+dotnet ef dbcontext info --project src/TestFactory.Api
+```
+
+Add a migration after changing entities or their configuration:
+
+```sh
+dotnet ef migrations add <MigrationName> --project src/TestFactory.Api --output-dir Data/Migrations
+```
+
+Apply all pending migrations to the database:
+
+```sh
+dotnet ef database update --project src/TestFactory.Api
+```
+
+Remove the latest migration if it has not been applied yet:
+
+```sh
+dotnet ef migrations remove --project src/TestFactory.Api
+```
+
 ## Test
 
 ```sh
