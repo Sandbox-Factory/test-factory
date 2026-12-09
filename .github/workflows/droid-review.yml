@@ -56,6 +56,15 @@ jobs:
             echo "::warning::.github/scripts/droid-model.sh not found at $BYOK_REF; using the action's default model."
           fi
 
+      # Both review passes use the runner HOME. Install BYOK where the CLI
+      # looks for customModels in addition to passing the action's settings input.
+      - name: Configure Droid CLI BYOK
+        if: steps.model.outputs.billing == 'byok'
+        shell: bash
+        env:
+          BYOK_SETTINGS: ${{ steps.model.outputs.settings }}
+        run: install -D -m 600 -- "$BYOK_SETTINGS" "$HOME/.factory/settings.json"
+
       # Review settings (fail_on_severity, security blocking, ...) live in .factory/review.yaml on
       # the base branch, so a PR cannot weaken its own review by editing this file.
       - name: Run Droid review
